@@ -106,10 +106,11 @@ for (const item of Object.keys(index.items)) for (const f of citesDans(lire(path
 for (const sk of index.skins) {
   const c = (controle[sk.item] ??= { skins: 0, problemes: [] })
   c.skins++
+  if (sk.kit === 'vanilla') continue // couteau sans skin : pas de peinture ni d'image de skin
   let k
   try { k = lire(path.join(VIEWER, 'kits', `${sk.kit}.json`)) } catch { c.problemes.push(`${sk.name} : fiche illisible`); continue }
   if (/test_pattern/.test(k.textures?.g_tPattern ?? '')) c.problemes.push(`${sk.name} : texture d'essai de Valve`)
-  if (k.style === null || k.style === undefined) c.problemes.push(`${sk.name} : style de peinture inconnu`)
+  if (sk.style !== null && (k.style === null || k.style === undefined)) c.problemes.push(`${sk.name} : style de peinture inconnu`)
   for (const f of citesDans(k)) if (!existe(f)) { c.problemes.push(`${sk.name} : fichier absent ${f}`); break }
   if (!sk.icon || !existe(sk.icon)) c.problemes.push(`${sk.name} : image officielle absente`)
 }
@@ -122,7 +123,7 @@ for (const [item, c] of Object.entries(controle).sort()) {
   nbSkins += c.skins; nbPb += c.problemes.length
   console.log(`  ${c.problemes.length ? '!!' : 'OK'}  ${item.replace(/^weapon_/, '').padEnd(18)} ${String(c.skins).padStart(4)} skins${c.problemes.length ? `, ${c.problemes.length} probleme(s)` : ''}`)
 }
-console.log(`  => ${Object.keys(controle).length} armes, ${nbSkins} skins, ${nbPb} probleme(s)${nbPb ? ' : détail dans rapport/controle.json' : ''}`)
+console.log(`  => ${Object.keys(controle).length} objets, ${nbSkins} skins, ${nbPb} probleme(s)${nbPb ? ' : détail dans rapport/controle.json' : ''}`)
 console.log('')
 
 console.log(`Rapport : ${fichiers} fichiers, ${(octets / 1048576).toFixed(1)} Mo dans ${SORTIE}`)
