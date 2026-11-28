@@ -58,3 +58,7 @@ Results go to `C:\CounterZone-3D\a-envoyer`. Re-running only rebuilds what chang
 The game is only read, never modified. The compiled extraction tool is unsigned, so Windows 11 Smart App Control may block it.
 
 Code is MIT (based on cs2-combo-viewer and ChainSkins, both MIT). The generated assets belong to Valve: personal use only, do not redistribute. Not affiliated with Valve.
+
+---
+
+**Mots-clés / Keywords :** CS2, Counter-Strike 2, CS:GO, skins, 3D, skin viewer, 3D skin viewer, weapon skins, paint kits, finishes, float, wear, pattern seed, stickers, keychains, charms, inspect, GLB, glTF, three.js, WebGL2, Source 2, VPK, ValveResourceFormat, Source 2 Viewer, extractor, exporter, AK-47, M4A4, M4A1-S, AWP, Glock-18, USP-S, Desert Eagle, self-hosted, open source, modèles 3D, armes, extraction, visionneuse 3D.
