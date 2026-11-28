@@ -167,25 +167,37 @@ export function extract(jobs, workDir, vpk = PAK01) {
       redone.push({ kind: j.kind, path: j.path, why: !prev ? 'new' : prev.key !== key ? 'source changed' : 'output missing' })
     }
   }
+  // Counter Zone : le travail est fait par paquets, avec le pourcentage affiché, et chaque paquet fini est gardé
+  // tout de suite dans le cache (si le PC s'éteint, la relance reprend là où elle s'était arrêtée).
+  const deja = jobs.length - todo.length
+  const nomTravail = { model: 'modeles 3D', material: 'materiaux', texture: 'textures', kv: 'reglages', clip: 'animations' }[todo[0]?.kind] ?? 'fichiers'
+  if (deja) console.log(`  ${nomTravail} : ${deja} deja faits (gardes), ${todo.length} a faire`)
   if (todo.length) {
     mkdirSync(dir, { recursive: true })
     const jobsFile = path.join(dir, 'jobs.json')
     const reportFile = path.join(dir, 'report.json')
-    writeFileSync(jobsFile, JSON.stringify(todo))
-    process.stdout.write(runTool(['extract', '--vpk', vpk, '--jobs', jobsFile, '--report', reportFile]))
-    const report = JSON.parse(readFileSync(reportFile, 'utf8'))
-    const byPath = new Map(report.map((r) => [r.path, r]))
-    for (const j of todo) {
-      const e = byPath.get(j.path)
-      if (!e) continue
-      results.set(j.path, e)
-      if (cached) {
-        const deps = depsOf(j, e)
-        cache[path.resolve(j.out)] = { key: keyOf(j, deps), deps, entry: e }
-        cacheDirty = true
+    const PAQUET = 150, debut = Date.now()
+    for (let i = 0; i < todo.length; i += PAQUET) {
+      const lot = todo.slice(i, i + PAQUET)
+      writeFileSync(jobsFile, JSON.stringify(lot))
+      process.stdout.write(runTool(['extract', '--vpk', vpk, '--jobs', jobsFile, '--report', reportFile]))
+      const report = JSON.parse(readFileSync(reportFile, 'utf8'))
+      const byPath = new Map(report.map((r) => [r.path, r]))
+      for (const j of lot) {
+        const e = byPath.get(j.path)
+        if (!e) continue
+        results.set(j.path, e)
+        if (cached) {
+          const deps = depsOf(j, e)
+          cache[path.resolve(j.out)] = { key: keyOf(j, deps), deps, entry: e }
+          cacheDirty = true
+        }
       }
+      if (cached) saveCache()
+      const fait = Math.min(i + PAQUET, todo.length), pct = Math.floor((fait / todo.length) * 100)
+      const reste = Math.round(((Date.now() - debut) / fait) * (todo.length - fait) / 60000)
+      console.log(`  [${String(pct).padStart(3)} %] ${nomTravail} : ${fait}/${todo.length}${fait < todo.length ? ` (encore ~${reste} min)` : ' - termine'}`)
     }
-    if (cached) saveCache()
   }
   return results
 }

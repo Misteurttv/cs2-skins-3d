@@ -86,6 +86,8 @@ function previewHeaders(): Plugin {
 const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }
 
 export default defineConfig(({ mode }) => ({
+  // Counter Zone : CZ_BASE=/visionneuse-3d/ quand elle est construite pour vivre dans un sous-dossier d'un site.
+  base: process.env.CZ_BASE || '/',
   define: { __APP_VERSION__: JSON.stringify(version) },
   plugins: [react(), tailwindcss(), localAssets(loadEnv(mode, process.cwd(), '').CS2_ASSET_DIR || DEFAULT_ASSET_DIR), publicWithoutAssets(), previewHeaders()],
   resolve: { alias: { '@': path.resolve(import.meta.dirname, 'src') } },

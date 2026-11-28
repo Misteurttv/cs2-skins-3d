@@ -45,6 +45,9 @@ const addCalls = (meshes) => {
 for (const f of readdirSync(path.join(VIEWER_DATA, 'items'))) addCalls(JSON.parse(readFileSync(path.join(VIEWER_DATA, 'items', f), 'utf8')).meshes)
 for (const m of Object.values(JSON.parse(readFileSync(path.join(VIEWER_DATA, 'agents.json'), 'utf8')).models)) addCalls(m.drawCalls)
 
+// Counter Zone : les images des stickers, patchs et porte-clés sont des images couleur (compression avec transparence).
+try { const ix = JSON.parse(readFileSync(path.join(VIEWER_DATA, 'index.json'), 'utf8')); for (const k of ['stickers', 'patches', 'keychains']) for (const e of ix[k] ?? []) if (e.icon) colour.add(e.icon) } catch { /* pas d'index */ }
+
 const pngs = []
 const walk = (dir) => {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -96,9 +99,16 @@ async function one(png) {
   }
 }
 
+let dernierPct = -1
 const queue = [...pngs]
 await Promise.all(Array.from({ length: Math.max(1, os.availableParallelism() - 1) }, async () => {
-  while (queue.length) await one(queue.shift())
+  while (queue.length) {
+    await one(queue.shift())
+    // Counter Zone : pourcentage, et le travail fait est gardé régulièrement (reprise si le PC s'arrête).
+    const fini = pngs.length - queue.length, pct = Math.floor((fini / pngs.length) * 100)
+    if (pct !== dernierPct) { dernierPct = pct; console.log(`  [${String(pct).padStart(3)} %] textures compressees : ${fini}/${pngs.length} (${kept} deja faites)`) }
+    if (manifestDirty && done % 200 === 0) writeFileSync(manifestFile, JSON.stringify(manifest))
+  }
 }))
 writeIfChanged(stampFile, settings)
 if (manifestDirty) writeFileSync(manifestFile, JSON.stringify(manifest))

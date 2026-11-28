@@ -840,12 +840,29 @@ export class SkinViewer {
     return sides
   }
 
+  /** Counter Zone : l'objet seul, tourné de `yaw` degrés et penché de `pitch` degrés depuis la vue de face. */
+  renderAngle(longSide: number, yaw: number, pitch: number): HTMLCanvasElement {
+    const settle = () => { if (this.fixed.active) this.fixed.step() }
+    const pose = this.knifePose
+    if (this.isKnife()) this.setKnifePose('vertical')
+    this.resetView(); settle()
+    const rx = this.holder.rotation.x, ry = this.holder.rotation.y
+    this.holder.rotation.y = ry + (yaw * Math.PI) / 180
+    this.holder.rotation.x = rx + (pitch * Math.PI) / 180
+    this.holder.updateMatrixWorld(true)
+    const c = this.renderItem(longSide, false)
+    this.holder.rotation.x = rx; this.holder.rotation.y = ry
+    if (this.isKnife()) this.setKnifePose(pose)
+    this.resetView(); settle()
+    return c
+  }
+
   /** The current view as a PNG data URL (transparent where the scene has no background). */
   /**
    * The model alone (no background, map or studio) as the camera sees it, drawn with `longSide` pixels on the view's
    * longer side and cut down to what it covers — for the share image.
    */
-  renderItem(longSide: number): HTMLCanvasElement {
+  renderItem(longSide: number, crop = true): HTMLCanvasElement {
     const size = this.renderer.getSize(new THREE.Vector2())
     const ratio = this.renderer.getPixelRatio()
     const scale = Math.min(longSide, this.renderer.capabilities.maxTextureSize, 8192) / Math.max(size.x, size.y)
@@ -858,7 +875,14 @@ export class SkinViewer {
     this.renderer.setSize(Math.round(size.x * scale), Math.round(size.y * scale), false)
     this.renderer.render(this.scene, this.camera)
     // (read before the frame ends: the drawing buffer isn't kept)
-    const image = cropToContent(this.renderer.domElement)
+    let image: HTMLCanvasElement
+    if (crop) image = cropToContent(this.renderer.domElement)
+    else {
+      // Counter Zone : toute l'image (même cadrage à chaque angle, pour que l'objet garde sa taille en tournant).
+      const d = this.renderer.domElement
+      image = document.createElement('canvas'); image.width = d.width; image.height = d.height
+      image.getContext('2d')!.drawImage(d, 0, 0)
+    }
     this.scene.background = background
     if (root) root.visible = rootVisible
     this.renderer.setPixelRatio(ratio)

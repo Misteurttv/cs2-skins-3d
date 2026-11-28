@@ -1,6 +1,7 @@
 ﻿# CS2 Skins 3D - fabrique les skins des armes de CS2 en 3D, à partir du jeu installé.
 #
-# Lancé par LANCER-TEST-AK47.bat (test : AK-47 seulement) ou LANCER-TOUTES-LES-ARMES.bat (tout).
+# Lancé par LANCER-TEST-AK47.bat (test : AK-47 seulement) ou LANCER-TOUT.bat (armes, couteaux, gants, agents,
+# stickers, patchs, porte-clés). Ce qui est déjà fait est gardé : relancer ne fabrique que ce qui manque.
 # Tout est rangé dans C:\CounterZone-3D :
 #   outils\      Node.js, .NET, ValveResourceFormat, cwebp, l'outil C# compilé (téléchargés une seule fois)
 #   resultat\    ce qui est fabriqué (relancer ne refait que ce qui a changé)
@@ -8,7 +9,7 @@
 #   journal.txt  tout ce qui s'est passé (utile en cas de souci)
 # Le jeu est seulement LU (jamais modifié). Aucun compte, aucun mot de passe, aucune clé n'est demandé.
 
-param([switch]$Test, [string]$Arme = 'weapon_ak47', [string]$NomArme = 'AK-47', [switch]$Complet)
+param([switch]$Test, [string]$Arme = 'weapon_ak47', [string]$NomArme = 'AK-47', [switch]$Complet, [string]$Choix = '')
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -50,7 +51,37 @@ function Lancer($exe, [string[]]$arguments) {
 
 Write-Host ''
 Write-Host '  CS2 SKINS 3D - Fabrication des skins en 3D' -ForegroundColor Cyan
-if ($Test) { Write-Host "  Mode TEST : $NomArme seulement" -ForegroundColor Cyan } else { Write-Host '  Mode COMPLET : toutes les armes' -ForegroundColor Cyan }
+# Le menu : quoi fabriquer (ce qui est déjà fait n'est jamais refait, et reste sur le site).
+$argsBuild = @()
+$nomChoix = ''
+if ($Test) { Write-Host "  Mode TEST : $NomArme seulement" -ForegroundColor Cyan }
+else {
+  if (-not $Choix) {
+    Write-Host ''
+    Write-Host '  Que veux-tu fabriquer ? (ce qui est deja fait n est pas refait)' -ForegroundColor Cyan
+    Write-Host '    1  TOUT d un coup (armes, couteaux, gants, agents, stickers, patchs, porte-cles)'
+    Write-Host '    2  Toutes les armes'
+    Write-Host '    3  Les couteaux'
+    Write-Host '    4  Les gants'
+    Write-Host '    5  Les agents'
+    Write-Host '    6  Stickers, patchs et porte-cles (leurs images)'
+    Write-Host '    7  Une seule arme (tu tapes son nom, ex. USP)'
+    do { $Choix = (Read-Host '  Ton choix (1 a 7)').Trim() } while ($Choix -notmatch '^[1-7]$')
+  }
+  switch ($Choix) {
+    '1' { $nomChoix = 'TOUT' }
+    '2' { $argsBuild = @('--categories', 'armes'); $nomChoix = 'toutes les armes' }
+    '3' { $argsBuild = @('--categories', 'couteaux'); $nomChoix = 'les couteaux' }
+    '4' { $argsBuild = @('--categories', 'gants'); $nomChoix = 'les gants' }
+    '5' { $argsBuild = @('--categories', 'agents'); $nomChoix = 'les agents' }
+    '6' { $argsBuild = @('--categories', 'bibliotheque'); $nomChoix = 'stickers, patchs et porte-cles' }
+    '7' {
+      do { $a = (Read-Host '  Nom de l arme (ex. USP, AK-47, M4A4, AWP)').Trim() } while (-not $a)
+      $argsBuild = @('--arme', $a); $nomChoix = "l arme : $a"
+    }
+  }
+  Write-Host "  Fabrication : $nomChoix" -ForegroundColor Cyan
+}
 
 # ---------------------------------------------------------------------------------------------------------------
 Etape 1 'Verifications'
@@ -178,11 +209,18 @@ foreach ($s in 'csgo_customweapon', 'csgo_customglove') {
 Lancer $node @('pipeline\convert-shaders.mjs')
 Ok 'shaders convertis'
 
-Etape 6 'Fabrication des armes (le plus long : laisse tourner)'
+Etape 6 'Fabrication des skins en 3D (le plus long : laisse tourner, le pourcentage s affiche)'
 $debut = Get-Date
+$env:CZ_DEBUT = [string][DateTimeOffset]::Now.ToUnixTimeMilliseconds()
+if (-not $Test) {
+  # La liste des couteaux, gants et agents (fichiers publics ByMykel/CSGO-API, téléchargés une seule fois).
+  try { & $node 'pipeline\fetch-catalog.mjs' } catch { }
+  if ($LASTEXITCODE -ne 0) { Stop-Erreur 'la liste des couteaux, gants et agents n a pas pu etre telechargee (verifie internet et relance)' }
+}
+Write-Host '  Ce qui est deja fabrique est garde : seul ce qui manque est fait.' -ForegroundColor Cyan
 if ($Test) { Lancer $node @('pipeline\build.mjs', '--guns-only', '--only', $Arme) }
-else { Lancer $node @('pipeline\build.mjs', '--guns-only') }
-Ok "armes fabriquees en $([math]::Round(((Get-Date) - $debut).TotalMinutes, 1)) min"
+else { Lancer $node (@('pipeline\build.mjs') + $argsBuild) }
+Ok "skins fabriques en $([math]::Round(((Get-Date) - $debut).TotalMinutes, 1)) min"
 
 Etape 7 'Compression des textures en WebP'
 Lancer $node @('pipeline\compress.mjs')
@@ -193,7 +231,7 @@ $nomZip = 'rapport.zip'; if ($Test) { $nomZip = "test-$($NomArme.ToLower() -repl
 $dossier = Join-Path $Envoi 'dossier-rapport'
 $pourSite = Join-Path $Envoi 'pour-le-site'
 $paquet = @('outils-cz\paquet.mjs', '--sortie', $dossier)
-if ($Test) { $paquet += '--test'; if ($Complet) { $paquet += '--complet' } } else { $paquet += @('--site', $pourSite) }
+if ($Test) { $paquet += '--test'; if ($Complet) { $paquet += '--complet' } } else { $paquet += @('--site', $pourSite, '--nouveautes', (Join-Path $Envoi 'nouveautes-seulement')) }
 Lancer $node $paquet
 New-Item -ItemType Directory -Force -Path (Join-Path $dossier 'rapport') | Out-Null
 Copy-Item (Join-Path $Racine 'journal.txt') (Join-Path $dossier 'rapport\journal.txt') -ErrorAction SilentlyContinue
@@ -210,6 +248,11 @@ Write-Host "  1) Rapport de controle : $zipFinal" -ForegroundColor Green
 if (-not $Test) {
   $go = [math]::Round(((Get-ChildItem -Path $pourSite -Recurse -File | Measure-Object -Property Length -Sum).Sum) / 1GB, 2)
   Write-Host "  2) Tous les fichiers 3D : $pourSite\modeles-3d ($go Go)" -ForegroundColor Green
+  $nouv = Join-Path $Envoi 'nouveautes-seulement'
+  if (Test-Path $nouv) {
+    $gn = [math]::Round(((Get-ChildItem -Path $nouv -Recurse -File | Measure-Object -Property Length -Sum).Sum) / 1GB, 2)
+    Write-Host "  3) Seulement les NOUVEAUX fichiers : $nouv\modeles-3d ($gn Go) - a coller par-dessus ton dossier modeles-3d" -ForegroundColor Green
+  }
 }
 Stop-Transcript | Out-Null
 Start-Process explorer.exe "/select,`"$zipFinal`""

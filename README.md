@@ -1,12 +1,12 @@
 # CS2 Skins 3D
 
-Fabrique **tous les skins des armes de Counter-Strike 2 en 3D**, à partir de **ton propre jeu installé** : 35 armes, environ 1 500 skins, avec **toutes les usures**, **tous les motifs (seeds)**, les emplacements de **stickers** et de **porte-clés**, et l'image officielle de chaque skin. Les fichiers obtenus sont à toi : tu peux les afficher sur ton site avec la visionneuse 3D incluse, sans dépendre d'un autre site.
+Fabrique **les skins de Counter-Strike 2 en 3D**, à partir de **ton propre jeu installé** : les 35 armes (environ 1 500 skins), **les couteaux, les gants et les agents**, avec **toutes les usures**, **tous les motifs (seeds)**, les emplacements de **stickers** et de **porte-clés**, l'image officielle de chaque skin, et la bibliothèque des **stickers, patchs et porte-clés** (leurs images). Les fichiers obtenus sont à toi : tu peux les afficher sur ton site avec la visionneuse 3D incluse, sans dépendre d'un autre site.
 
 *English below.*
 
 ## Ce qu'il faut
 - Windows 10 ou 11 (64 bits), CS2 installé par Steam.
-- 30 Go libres sur C: (8 Go pour un test).
+- 60 Go libres sur C: pour tout (30 Go pour les armes seules, 8 Go pour un test).
 - Une connexion internet la première fois (le logiciel télécharge ses outils officiels : Node.js, .NET, ValveResourceFormat, cwebp).
 
 Aucun compte, aucun mot de passe, aucune clé. Le jeu est seulement **lu**, jamais modifié.
@@ -17,20 +17,31 @@ Aucun compte, aucun mot de passe, aucune clé. Le jeu est seulement **lu**, jama
 3. Double-clique sur un des fichiers :
    - `LANCER-TEST-AK47.bat` : test rapide sur l'AK-47 ;
    - `LANCER-TEST-M4A4.bat` : test complet de la M4A4 ;
-   - `LANCER-TOUTES-LES-ARMES.bat` : toutes les armes (plusieurs heures).
-4. À la fin, la fenêtre affiche un **contrôle automatique** (une ligne par arme) et ouvre le dossier des résultats.
+   - `LANCER.bat` : un **menu** te demande quoi fabriquer :
+     1. **tout d'un coup** (armes, couteaux, gants, agents, stickers, patchs, porte-clés) ;
+     2. toutes les armes ; 3. les couteaux ; 4. les gants ; 5. les agents ; 6. stickers, patchs et porte-clés ;
+     7. **une seule arme** : tu tapes son nom (ex. `USP`, `AK-47`, `M4` fait la M4A4 et la M4A1-S).
+4. Pendant le travail, le **pourcentage** et le temps restant s'affichent (ex. `[ 42 %] textures : 630/1500 (encore ~12 min)`).
+5. À la fin, la fenêtre affiche un **contrôle automatique** et ouvre le dossier des résultats.
+
+**Rien n'est fait deux fois.** Ce qui est déjà fabriqué est gardé : si tu as déjà les AK-47, refaire « tout » ne fabrique que ce qui manque. Faire seulement les gants n'efface pas les armes déjà faites. Si le PC s'éteint en plein travail, relance : ça reprend là où ça s'était arrêté.
 
 Tout est rangé dans `C:\CounterZone-3D` :
 - `outils\` : les outils téléchargés (une seule fois) ;
 - `resultat\` : ce qui a été fabriqué. Relancer ne refait **que ce qui a changé**, par exemple après une nouvelle caisse ;
 - `a-envoyer\pour-le-site\modeles-3d\` : tous les fichiers 3D, prêts pour un site web ;
+- `a-envoyer\nouveautes-seulement\modeles-3d\` : seulement ce qui a été fabriqué ou changé pendant ce lancement, à coller par-dessus le dossier `modeles-3d` que tu as déjà (pas besoin de tout recopier) ;
 - `a-envoyer\rapport.zip` : le rapport de contrôle ;
 - `journal.txt` : tout ce qui s'est passé, utile en cas de souci.
 
 Pour tout supprimer : efface `C:\CounterZone-3D`.
 
 ### Si Windows bloque le logiciel
-Le logiciel compile son outil de lecture sur ton PC, et cet outil n'est pas signé. Le **Contrôle intelligent des applications** de Windows 11 peut donc le bloquer (message « Une stratégie de contrôle d'application a bloqué ce fichier »). C'est une protection de Windows : à toi de décider si tu la gardes ou non.
+Le logiciel compile son outil de lecture sur ton PC, et cet outil n'est pas signé. Le **Contrôle intelligent des applications** de Windows 11 (actif surtout sur les PC installés récemment) peut donc le bloquer, avec le message « Une stratégie de contrôle d'application a bloqué ce fichier ». Ça ne casse rien : le logiciel s'arrête simplement avec ce message.
+
+Pour savoir si tu es concerné : **Sécurité Windows → Contrôle des applications et du navigateur → Contrôle intelligent des applications**. S'il est sur « Désactivé », tout va bien.
+
+C'est une protection de Windows : le logiciel ne cherche pas à la contourner. À toi de décider si tu la gardes.
 
 ### Afficher les skins
 La visionneuse 3D (dossier `viewer/`, three.js et WebGL2) affiche chaque skin avec le vrai shader du jeu : usure, motif, stickers, porte-clés et captures. Voir `docs/`.
@@ -51,14 +62,10 @@ Builds **every CS2 gun skin in 3D from your own installed game**: 35 weapons, ab
 **How to use:**
 1. Extract the project to `C:\CounterZone-3D\logiciel`.
 2. Close CS2.
-3. Run `LANCER-TEST-AK47.bat` (quick test) or `LANCER-TOUTES-LES-ARMES.bat` (everything, several hours).
+3. Run `LANCER-TEST-AK47.bat` (quick test) or `LANCER.bat`: a menu lets you build everything at once (guns, knives, gloves, agents, stickers, patches, charms), one family, or a single gun by name (e.g. `USP`). Progress is shown as a percentage. Nothing already built is built again, and an interrupted run resumes where it stopped; `a-envoyer\nouveautes-seulement` holds only the files new in this run.
 
 Results go to `C:\CounterZone-3D\a-envoyer`. Re-running only rebuilds what changed.
 
-The game is only read, never modified. The compiled extraction tool is unsigned, so Windows 11 Smart App Control may block it.
+The game is only read, never modified. The compiled extraction tool is unsigned, so Windows 11 Smart App Control may block it (it stops with a clear message; the tool does not try to get around it).
 
 Code is MIT (based on cs2-combo-viewer and ChainSkins, both MIT). The generated assets belong to Valve: personal use only, do not redistribute. Not affiliated with Valve.
-
----
-
-**Mots-clés / Keywords :** CS2, Counter-Strike 2, CS:GO, skins, 3D, skin viewer, 3D skin viewer, weapon skins, paint kits, finishes, float, wear, pattern seed, stickers, keychains, charms, inspect, GLB, glTF, three.js, WebGL2, Source 2, VPK, ValveResourceFormat, Source 2 Viewer, extractor, exporter, AK-47, M4A4, M4A1-S, AWP, Glock-18, USP-S, Desert Eagle, self-hosted, open source, modèles 3D, armes, extraction, visionneuse 3D.

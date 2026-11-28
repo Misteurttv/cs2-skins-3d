@@ -132,11 +132,18 @@ if (args.site) {
   const SITE = path.resolve(String(args.site))
   const ARMES = path.join(SITE, 'modeles-3d', 'armes')
   rmSync(SITE, { recursive: true, force: true })
-  let n = 0, taille = 0, lies = 0
+  // --nouveautes <dossier> : en plus, seulement les fichiers fabriqués ou changés pendant ce lancement (CZ_DEBUT),
+  // rangés pareil, à coller par-dessus le dossier modeles-3d qu'on a déjà (pas besoin de tout recopier).
+  const NOUV = args.nouveautes ? path.resolve(String(args.nouveautes)) : null
+  const debutRun = Number(process.env.CZ_DEBUT || 0)
+  if (NOUV) rmSync(NOUV, { recursive: true, force: true })
+  let n = 0, taille = 0, lies = 0, nNouv = 0, tNouv = 0
+  const lier = (de, vers) => { mkdirSync(path.dirname(vers), { recursive: true }); try { linkSync(de, vers); return true } catch { cpSync(de, vers); return false } }
   const poser = (de, vers) => {
-    mkdirSync(path.dirname(vers), { recursive: true })
-    try { linkSync(de, vers); lies++ } catch { cpSync(de, vers) }
-    n++; taille += statSync(de).size
+    if (lier(de, vers)) lies++
+    const st = statSync(de)
+    n++; taille += st.size
+    if (NOUV && debutRun && st.mtimeMs >= debutRun - 2000) { lier(de, path.join(NOUV, path.relative(SITE, vers))); nNouv++; tNouv += st.size }
   }
   for (const f of lister(VIEWER)) poser(path.join(VIEWER, f), path.join(ARMES, 'extracted', 'viewer', f))
   for (const f of lister(GAME)) {
@@ -146,5 +153,6 @@ if (args.site) {
   writeFileSync(path.join(ARMES, 'LISEZ-MOI.txt'), 'Fichiers 3D des armes de CS2 (propriété de Valve), fabriqués depuis le jeu installé.\r\n' +
     'À usage personnel : ne pas les redistribuer.\r\n' +
     `Fabriqué le ${new Date().toLocaleString('fr-FR')} : ${n} fichiers.\r\n`)
+  if (NOUV) console.log(`Nouveautes seulement : ${nNouv} fichiers, ${(tNouv / 1073741824).toFixed(2)} Go dans ${NOUV}`)
   console.log(`Pour le site : ${n} fichiers, ${(taille / 1073741824).toFixed(2)} Go dans ${ARMES}${lies ? ` (${lies} liés, sans place en plus)` : ''}`)
 }

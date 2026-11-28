@@ -58,6 +58,7 @@ export type EmbedCommand =
   | { type: 'cs3d:resetView' }
   | { type: 'cs3d:screenshot'; id?: string }
   | { type: 'cs3d:screenshots'; id?: string; longSide?: number }
+  | { type: 'cs3d:renderAngle'; id?: string; yaw?: number; pitch?: number; longSide?: number }
   | { type: 'cs3d:getState'; id?: string }
   | { type: 'cs3d:share'; id?: string }
   | { type: 'cs3d:openShare' }
@@ -69,6 +70,7 @@ export type EmbedEvent =
   | { type: 'cs3d:error'; message: string }
   | { type: 'cs3d:screenshot'; id?: string; dataUrl: string }
   | { type: 'cs3d:screenshots'; id?: string; front: Blob; back: Blob }
+  | { type: 'cs3d:renderAngle'; id?: string; image: Blob }
   | { type: 'cs3d:state'; id?: string; state: EmbedState }
   | { type: 'cs3d:share'; id?: string; url: string }
   | { type: 'cs3d:key'; key: 'Escape' }

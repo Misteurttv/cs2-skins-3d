@@ -15,6 +15,8 @@ const LOCAL_PORTS = [5173, 4173, 5174, 5320, 5321, 5322]
 
 export const ALLOWED_ORIGINS: readonly string[] = [
   ...SITES,
+  // Le site qui héberge la visionneuse (elle vit dans un de ses sous-dossiers) : seulement le même site.
+  window.location.origin,
   ...LOCAL_PORTS.flatMap((port) => [`http://localhost:${port}`, `http://127.0.0.1:${port}`]),
 ]
 

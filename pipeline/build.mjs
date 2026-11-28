@@ -113,7 +113,7 @@ const gunKits = {}
 /** Counter Zone : l'image officielle de chaque skin (icône de l'inventaire), pour les miniatures et les comparaisons. */
 const gunIcons = {}
 {
-  const byLength = [...gunNames].sort((a, b) => b.length - a.length)
+  const byLength = [...gunNames, ...Object.keys(list.knives), ...Object.keys(list.gloves)].sort((a, b) => b.length - a.length)
   for (const f of FILES) {
     const m = /^panorama\/images\/econ\/default_generated\/(.+)_light_png\.vtex_c$/.exec(f)
     if (!m) continue
@@ -121,6 +121,8 @@ const gunIcons = {}
     if (!item) continue
     const kit = m[1].slice(item.length + 1)
     if (!kitNames.has(kit)) continue
+    gunIcons[`${item}|${kit}`] = strip(f)
+    if (!gunNames.has(item)) continue
     const l = (gunKits[item] ??= [])
     if (!l.includes(kit)) l.push(kit)
     gunIcons[`${item}|${kit}`] = strip(f)
@@ -129,6 +131,49 @@ const gunIcons = {}
 let guns = Object.entries(gunKits).filter(([n]) => wantItem(n)).sort(([a], [b]) => a.localeCompare(b))
   .map(([name, kits]) => ({ def: itemDef(name), kits: kitsFor(name, kits.sort()) }))
 if (args['guns-only']) { knives = []; gloves = []; agents = [] }
+
+// ── Counter Zone : fabriquer une partie seulement, sans perdre le reste ─────────────────────────────────────────────
+// --categories armes,couteaux,gants,agents,bibliotheque : seulement ces familles. --arme <nom> : seulement les armes
+// dont le nom contient ce texte (ex. « USP », « M4 »). Ce qui avait déjà été fabriqué (noté dans index.json, cz.faits
+// et la liste des skins) reste dans l'index : c'est relu depuis le cache, sans rien refaire.
+const ARME = args.arme ? String(args.arme).toLowerCase().trim() : null
+const CATS = ARME ? new Set() : args.categories ? new Set(String(args.categories).split(',')) : null
+let ancienIndex = null
+try { ancienIndex = JSON.parse(readFileSync(path.join(VIEWER_DATA, 'index.json'), 'utf8')) } catch { /* premier lancement */ }
+const dejaFaits = new Set(ancienIndex?.cz?.faits ?? [])
+const dejaKit = new Set((ancienIndex?.skins ?? []).map((x) => `${x.item}|${x.kit}`))
+const demande = (cat) => !CATS || CATS.has(cat)
+if (CATS) {
+  const armeVoulue = (g) => ARME ? (g.def.name.toLowerCase() === ARME || tr(g.def.item_name).toLowerCase().includes(ARME)) : demande('armes')
+  if (ARME && !guns.some(armeVoulue)) throw new Error(`aucune arme ne correspond a « ${args.arme} »`)
+  if (ARME) console.log(`armes choisies : ${guns.filter(armeVoulue).map((g) => tr(g.def.item_name)).join(', ')}`)
+  guns = guns.map((g) => armeVoulue(g) ? g : { ...g, kits: g.kits.filter((k) => dejaKit.has(`${g.def.name}|${k.name}`)) }).filter((g) => g.kits.length)
+  if (!demande('couteaux') && !dejaFaits.has('couteaux')) knives = []
+  if (!demande('gants') && !dejaFaits.has('gants')) gloves = []
+  if (!demande('agents') && !dejaFaits.has('agents')) agents = []
+}
+const faitsApres = new Set(dejaFaits)
+if (!args['guns-only'] && !only) for (const c of ['armes', 'couteaux', 'gants', 'agents', 'bibliotheque']) if (!ARME && demande(c)) faitsApres.add(c)
+if (args['guns-only'] && !only) faitsApres.add('armes')
+
+// ── Counter Zone : la bibliothèque des stickers, patchs et porte-clés (leurs images officielles, lues dans le jeu) ──
+// items_game liste chaque sticker (sticker_kits.*.sticker_material → panorama/images/econ/stickers/<x>_png), chaque
+// patch (patch_material) et chaque porte-clés (keychain_definitions.*.image_inventory). Pas avec --guns-only ni --only.
+const econ = { stickers: [], patches: [], keychains: [] }
+if (!args['guns-only'] && !only && !args['sans-autocollants'] && (demande('bibliotheque') || dejaFaits.has('bibliotheque'))) {
+  const icone = (rel) => { const f = `panorama/images/${rel}_png.vtex`; return FILES.has(f + '_c') ? f : null }
+  for (const [id, k] of Object.entries(IG.sticker_kits ?? {})) {
+    if (!k || typeof k !== 'object' || id === '0') continue
+    const nom = tr(k.item_name) || k.name
+    if (k.sticker_material) { const i = icone(`econ/stickers/${k.sticker_material}`); if (i) econ.stickers.push({ id: Number(id), name: nom, code: k.name, icon: i }) }
+    else if (k.patch_material) { const i = icone(`econ/patches/${k.patch_material}`); if (i) econ.patches.push({ id: Number(id), name: nom, code: k.name, icon: i }) }
+  }
+  for (const [id, k] of Object.entries(IG.keychain_definitions ?? {})) {
+    if (!k || typeof k !== 'object' || !k.image_inventory) continue
+    const i = icone(k.image_inventory); if (i) econ.keychains.push({ id: Number(id), name: tr(k.loc_name) || k.name, code: k.name, icon: i })
+  }
+  console.log(`bibliotheque : ${econ.stickers.length} stickers, ${econ.patches.length} patchs, ${econ.keychains.length} porte-cles`)
+}
 if (args['max-kits']) for (const g of guns) g.kits = g.kits.slice(0, Number(args['max-kits']))
 console.log(`guns: ${guns.length} weapons, ${guns.reduce((s, g) => s + g.kits.length, 0)} finishes`)
 const kitCompmat = (kit, folder) => {
@@ -289,7 +334,8 @@ const textureAverages = {}
   const wanted = new Set()
   for (const m of materials.values()) for (const t of Object.values(m.textures)) wanted.add(strip(t))
   for (const m of Object.values(stickerMasks)) for (const t of m.all) wanted.add(t)
-  for (const g of guns) for (const kit of g.kits) { const i = gunIcons[`${g.def.name}|${kit.name}`]; if (i) wanted.add(i) }
+  for (const g of [...guns, ...knives, ...gloves]) for (const kit of g.kits) { const i = gunIcons[`${g.def.name}|${kit.name}`]; if (i) wanted.add(i) }
+  for (const l of Object.values(econ)) for (const e of l) wanted.add(e.icon)
   for (const kit of allKits()) for (const c of Object.values(kit.containers ?? {})) for (const t of Object.values(looseTextureVtex(c))) wanted.add(t)
   const r = extract([...wanted].filter((t) => FILES.has(t + '_c')).map((t) => ({ kind: 'texture', path: t, out: path.join(GAME_ROOT, t.replace(/\.vtex$/, '.png')) })), path.join(WORK, 'jobs-5'))
   for (const [p, e] of r) {
@@ -536,6 +582,7 @@ for (const { def, kits } of knives) {
     index.skins.push({
       item: def.name, kit: kit.name, name: data.displayName, paintIndex: kit.index, style: data.style,
       shader: data.shader, rarity: kit.rarity, floatMin: data.floatMin, floatMax: data.floatMax, render: '',
+      icon: tex(gunIcons[`${def.name}|${kit.name}`]) ?? '',
     })
   }
 }
@@ -656,6 +703,7 @@ for (const { def, kits } of gloves) {
     index.skins.push({
       item: def.name, kit: kit.name, name: data.displayName, paintIndex: kit.index, style: null,
       shader: data.shader, rarity: kit.rarity, floatMin: data.floatMin, floatMax: data.floatMax, render: '',
+      icon: tex(gunIcons[`${def.name}|${kit.name}`]) ?? '',
     })
   }
 }
@@ -678,6 +726,8 @@ function gloveKit(kit) {
   for (const layer of passes.g_tColor) for (const t of Object.values(layer.textures ?? {})) averaged.add(t)
   return { ...common, params, textures: {}, rolls, rollGroups: groups, passes: { g_tColor: passes.g_tColor }, materialLayers, compositor: kit.compositor }
 }
+index.cz = { faits: [...faitsApres].sort() }
+for (const [cle, l] of Object.entries(econ)) index[cle] = l.map((e) => ({ ...e, icon: tex(e.icon) ?? '' })).filter((e) => e.icon)
 written.push(writeJson('index.json', index))
 written.push(writeJson('texture_average.json', Object.fromEntries([...averaged].sort().filter((t) => textureAverages[t]).map((t) => [t, textureAverages[t]]))))
 

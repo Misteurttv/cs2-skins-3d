@@ -67,6 +67,13 @@ export function useEmbedCommands(context: Context): void {
           })
           break
         }
+        case 'cs3d:renderAngle': {
+          // Counter Zone : l'objet seul, tourné de yaw degrés (autour de la verticale) et penché de pitch degrés.
+          if (!viewer) break
+          const c = viewer.renderAngle(command.longSide ?? 1600, Number(command.yaw) || 0, Number(command.pitch) || 0)
+          void png(c).then((image) => { if (image) reply({ type: 'cs3d:renderAngle', id: command.id, image }) })
+          break
+        }
         case 'cs3d:openShare':
           openShare()
           break
