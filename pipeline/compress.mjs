@@ -49,7 +49,7 @@ for (const m of Object.values(JSON.parse(readFileSync(path.join(VIEWER_DATA, 'ag
 try { const ix = JSON.parse(readFileSync(path.join(VIEWER_DATA, 'index.json'), 'utf8')); for (const k of ['stickers', 'patches', 'keychains']) for (const e of ix[k] ?? []) if (e.icon) colour.add(e.icon) } catch { /* pas d'index */ }
 
 // Counter Zone : les couleurs des stickers à coller (et leur arc-en-ciel holo) sont des images couleur.
-try { for (const f of readdirSync(path.join(VIEWER_DATA, 'stickers'))) { const d = JSON.parse(readFileSync(path.join(VIEWER_DATA, 'stickers', f), 'utf8')); if (d.color) colour.add(d.color); if (d.spectrum) colour.add(d.spectrum) } } catch { /* pas de stickers */ }
+try { for (const f of readdirSync(path.join(VIEWER_DATA, 'stickers'))) { const d = JSON.parse(readFileSync(path.join(VIEWER_DATA, 'stickers', f), 'utf8')); const r = (f) => f.replace(/^extracted\/game\//, ''); if (d.color) colour.add(r(d.color)); if (d.spectrum) colour.add(r(d.spectrum)) } } catch { /* pas de stickers */ }
 const pngs = []
 const walk = (dir) => {
   for (const e of readdirSync(dir, { withFileTypes: true })) {

@@ -235,7 +235,7 @@ export class WeaponFinish {
               mat2 rot = mat2(sc, ss, -ss, sc);
               float scale = max(abs(xf.z), 1e-4);
               vec2 skDx = rot * (stUvDx * scale), skDy = rot * (stUvDy * scale);
-              StickerOut so2 = stickerEval(si, sk, skDx, skDy, 1.0 - sm.r, sm.g, /* Counter Zone : dans les masques de CS2, le rouge marque où le sticker est coupé */ normalize(vViewPosition), nonPerturbedNormal, stTbnD(stPDx, stPDy, skDx, skDy, nonPerturbedNormal));
+              StickerOut so2 = stickerEval(si, sk, skDx, skDy, sm.r, sm.g, normalize(vViewPosition), nonPerturbedNormal, stTbnD(stPDx, stPDy, skDx, skDy, nonPerturbedNormal));
               float a = so2.alpha;
               normal = normalize(mix(normal, so2.normal, a));
               gStickerRough = gSticker > 0.0 ? mix(gStickerRough, so2.rough, a) : so2.rough;
