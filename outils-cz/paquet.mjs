@@ -79,7 +79,7 @@ if (!args.test && !LEGER) {
   for (const item of Object.keys(index.items)) for (const f of citesDans(lire(path.join(VIEWER, 'items', `${item}.json`)))) garder.add(f)
   for (const l of parArme.values()) for (const s of l) for (const f of citesDans(lire(path.join(VIEWER, 'kits', `${s.kit}.json`)))) garder.add(f)
   for (const f of garder) copierJeu(f)
-} else {
+} else if (args.test) {
   // Les skins du test : un par style de peinture, plus l'Asiimov.
   const choisis = []
   const styles = new Set()
