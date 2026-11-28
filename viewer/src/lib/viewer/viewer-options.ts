@@ -112,10 +112,11 @@ export interface Lighting {
  * both (the ambient, 0.45) metals had less than half the reflection they need: Scorched and Forced came out dark,
  * Tiger Tooth brown. The ambient setting scales both from here.
  */
-export const STUDIO_ENVIRONMENT = { reflections: 1.5, fill: 1 }
+// Counter Zone : un peu moins fort (les dégradés comme les Fade paraissaient trop clairs)
+export const STUDIO_ENVIRONMENT = { reflections: 1.3, fill: 1 }
 
 export const DEFAULT_LIGHTING: Lighting = {
-  exposure: 1, key: 2, keyColor: '#ffffff', rim: 0.6, rimColor: '#ffffff', ambient: 0.45, angle: 0, orbit: false, followCamera: false, map: 'de_vertigo',
+  exposure: 0.9, key: 1.7, keyColor: '#ffffff', rim: 0.6, rimColor: '#ffffff', ambient: 0.45, angle: 0, orbit: false, followCamera: false, map: 'de_vertigo',
 }
 
 /** First person's viewmodel settings (like CS2's viewmodel_fov / viewmodel_offset_* / cl_righthand). */
