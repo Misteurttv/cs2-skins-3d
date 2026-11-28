@@ -55,7 +55,7 @@ const lister = (dir) => existsSync(dir) ? readdirSync(dir, { recursive: true }).
 // 1. Toutes les fiches de la visionneuse (JSON et shaders) : petites, et la visionneuse en a besoin.
 // (hors test, rapport léger : seulement l'index et le diagnostic des stickers, pas les milliers de fiches ni d'images)
 const LEGER = !args.test
-for (const f of LEGER ? ['index.json', 'stickers-diagnostic.json'].filter((x) => existsSync(path.join(VIEWER, x))) : lister(VIEWER)) copier(path.join(VIEWER, f), path.join(SORTIE, 'web', 'extracted', 'viewer', f))
+for (const f of LEGER ? ['index.json', 'stickers-diagnostic.json', 'stattrak-diagnostic.json'].filter((x) => existsSync(path.join(VIEWER, x))) : lister(VIEWER)) copier(path.join(VIEWER, f), path.join(SORTIE, 'web', 'extracted', 'viewer', f))
 // 2. Le rapport de fabrication (ce qui a marché, ce qui a raté, le contrôle des armes).
 copier(path.join(EXTRACTED, 'work', 'build-report.json'), path.join(SORTIE, 'rapport', 'build-report.json'))
 copier(path.join(EXTRACTED, 'work', 'sizes.json'), path.join(SORTIE, 'rapport', 'sizes.json'))

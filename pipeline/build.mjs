@@ -232,6 +232,11 @@ const loadKv = (paths, round) => {
   return failed
 }
 const models = [...new Set([...knives.map((k) => k.def.model_player), ...guns.map((g) => g.def.model_player), ...gloves.map((g) => g.def.model_player), ...agents.map((a) => a.model_player)])]
+// ── Counter Zone : StatTrak, étape A (diagnostic). Tous les fichiers du jeu qui parlent de StatTrak, et ses modèles 3D
+// (le petit boîtier), extraits comme les armes pour pouvoir l'afficher ensuite.
+const stattrakFichiers = guns.length ? [...FILES].filter((f) => /stat_?tra(c)?k/i.test(f)).sort().slice(0, 400) : []
+const stattrakModeles = stattrakFichiers.filter((f) => /\.vmdl_c$/.test(f)).map((f) => f.replace(/_c$/, ''))
+for (const m of stattrakModeles) if (!models.includes(m)) models.push(m)
 {
   const bad = new Map()
   const r = extract([
@@ -613,10 +618,27 @@ function gunMarkup(info) {
     legacy: !!e.LegacyModel, bone: String(e.BoneName ?? ''), default: !!e.DefaultLocation,
     corners: [0, 3, 6, 9].map((i) => e.Corners.slice(i, i + 3).map(Number)),
   }))
-  return { stickerSlots, keychainAnchors, keys: Object.keys(kv) }
+  return { stickerSlots, keychainAnchors, keys: Object.keys(kv), kv }
 }
 /** What the test run needs to check: each gun's meshes, draw calls and their textures, and what was found for stickers. */
 const gunDiagnostics = {}
+// Counter Zone : StatTrak, étape A. Les données de chaque modèle d'arme (points d'accroche…), et tout ce qui y parle de StatTrak.
+const donneesModeles = new Map()
+if (guns.length) {
+  const r = extract(guns.map((g) => ({ kind: 'modeldata', path: g.def.model_player, out: workFile(g.def.model_player, '.modeldata.json') })), path.join(WORK, 'jobs-stattrak'))
+  for (const [p, e] of r) if (!e.error) { try { donneesModeles.set(p, readJson(e.out)) } catch { /* illisible */ } }
+}
+const stattrakDiag = {}
+const chercheST = (o, chemin = '', l = []) => {
+  if (l.length >= 12 || o == null || typeof o !== 'object') return l
+  for (const [k, v] of Object.entries(o)) {
+    const ici = chemin + '/' + k
+    if (/stat_?tra(c)?k|uid|name_?tag|nametag/i.test(k) || (typeof v === 'string' && /stat_?tra(c)?k|uid|nametag/i.test(v))) l.push({ chemin: ici, valeur: JSON.stringify(Array.isArray(o) ? o : v).slice(0, 1500) })
+    else if (typeof v === 'object') chercheST(v, ici, l)
+    if (l.length >= 12) break
+  }
+  return l
+}
 for (const { def, kits } of guns) {
   const info = modelInfo(def.model_player)
   const meshes = meshDrawCalls(info)
@@ -632,6 +654,7 @@ for (const { def, kits } of guns) {
     }
   }
   const markup = gunMarkup(info)
+  stattrakDiag[def.name] = { model: def.model_player, cles: markup.keys, dansCles: chercheST(markup.kv), dansModele: chercheST(donneesModeles.get(def.model_player) ?? {}) }
   const displayName = tr(def.item_name)
   const type = tr(def.item_type_name) || 'Rifle'
   index.items[def.name] = { displayName, type, glb: true, meshes: Object.keys(meshes), defindex: def.index }
@@ -741,6 +764,12 @@ function gloveKit(kit) {
 }
 index.cz = { faits: [...faitsApres].sort() }
 for (const [cle, l] of Object.entries(econ)) index[cle] = l.map((e) => ({ ...e, icon: tex(e.icon) ?? '' })).filter((e) => e.icon)
+if (guns.length) {
+  // Diagnostic StatTrak : à envoyer pour l'étape B (il est aussi dans le rapport léger).
+  written.push(writeJson('stattrak-diagnostic.json', { fichiers: stattrakFichiers, modeles: stattrakModeles, armes: stattrakDiag }))
+  const trouves = Object.values(stattrakDiag).filter((d) => d.dansCles.length || d.dansModele.length).length
+  console.log(`StatTrak : ${stattrakFichiers.length} fichiers, ${stattrakModeles.length} modeles 3D, points trouves sur ${trouves}/${guns.length} armes`)
+}
 written.push(writeJson('index.json', index))
 written.push(writeJson('texture_average.json', Object.fromEntries([...averaged].sort().filter((t) => textureAverages[t]).map((t) => [t, textureAverages[t]]))))
 
