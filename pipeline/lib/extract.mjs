@@ -196,7 +196,8 @@ export function extract(jobs, workDir, vpk = PAK01) {
       if (cached) saveCache()
       const fait = Math.min(i + PAQUET, todo.length), pct = Math.floor((fait / todo.length) * 100)
       const reste = Math.round(((Date.now() - debut) / fait) * (todo.length - fait) / 60000)
-      console.log(`  [${String(pct).padStart(3)} %] ${nomTravail} : ${fait}/${todo.length}${fait < todo.length ? ` (encore ~${reste} min)` : ' - termine'}`)
+      console.log(`  ⏳ [${String(pct).padStart(3)} %] ${nomTravail} : ${fait}/${todo.length}${fait < todo.length ? ` (encore ~${reste} min)` : ' - termine'}`)
+      process.stdout.write(`\x1b]0;⏳ ${pct} % - Etape ${process.env.CZ_ETAPE ?? ''} - ${nomTravail}\x07`)
     }
   }
   return results

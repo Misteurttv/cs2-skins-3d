@@ -108,7 +108,7 @@ await Promise.all(Array.from({ length: Math.max(1, os.availableParallelism() - 1
     await one(queue.shift())
     // Counter Zone : pourcentage, et le travail fait est gardé régulièrement (reprise si le PC s'arrête).
     const fini = pngs.length - queue.length, pct = Math.floor((fini / pngs.length) * 100)
-    if (pct !== dernierPct) { dernierPct = pct; console.log(`  [${String(pct).padStart(3)} %] textures compressees : ${fini}/${pngs.length} (${kept} deja faites)`) }
+    if (pct !== dernierPct) { dernierPct = pct; console.log(`  ⏳ [${String(pct).padStart(3)} %] textures compressees : ${fini}/${pngs.length} (${kept} deja faites)`); process.stdout.write(`\x1b]0;⏳ ${pct} % - Etape ${process.env.CZ_ETAPE ?? ''} - compression\x07`) }
     if (manifestDirty && done % 200 === 0) writeFileSync(manifestFile, JSON.stringify(manifest))
   }
 }))

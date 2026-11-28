@@ -23,12 +23,26 @@ $Projet   = Split-Path -Parent $PSScriptRoot
 New-Item -ItemType Directory -Force -Path $Racine, $Outils, $Resultat, $Envoi | Out-Null
 Start-Transcript -Path (Join-Path $Racine 'journal.txt') -Force | Out-Null
 
-function Etape($n, $texte) { Write-Host ''; Write-Host "=== Etape $n : $texte ===" -ForegroundColor Yellow }
+# Chaque étape : son numéro sur 8, un sablier, et le titre de la fenêtre (visible même fenêtre réduite).
+function Titre($t) { try { $Host.UI.RawUI.WindowTitle = $t } catch { } }
+function Etape($n, $texte) {
+  $env:CZ_ETAPE = "$n/8"
+  Write-Host ''
+  Write-Host "=== Etape $n sur 8 : $texte ===" -ForegroundColor Yellow
+  Write-Host "  ⏳ En cours... ne ferme pas la fenetre" -ForegroundColor DarkYellow
+  Titre "⏳ Etape $n/8 - $texte"
+}
 function Ok($texte) { Write-Host "  OK  $texte" -ForegroundColor Green }
 function Stop-Erreur($texte) {
   Write-Host ''
-  Write-Host "  PROBLEME : $texte" -ForegroundColor Red
+  Write-Host '  ╔══════════════════════════════════════════════════════╗' -ForegroundColor Red
+  Write-Host '  ║   ❌  ERREUR : la fabrication s est arretee          ║' -ForegroundColor Red
+  Write-Host '  ╚══════════════════════════════════════════════════════╝' -ForegroundColor Red
+  Write-Host "  Probleme : $texte" -ForegroundColor Red
   Write-Host "  Le detail est dans $Racine\journal.txt" -ForegroundColor Red
+  Write-Host '  Relance LANCER.bat : ce qui est deja fait est garde.' -ForegroundColor Red
+  Titre '❌ ERREUR - CS2 Skins 3D'
+  try { [console]::Beep(330, 400) } catch { }
   Stop-Transcript | Out-Null
   Read-Host 'Appuie sur Entree pour fermer'
   exit 1
@@ -237,13 +251,18 @@ New-Item -ItemType Directory -Force -Path (Join-Path $dossier 'rapport') | Out-N
 Copy-Item (Join-Path $Racine 'journal.txt') (Join-Path $dossier 'rapport\journal.txt') -ErrorAction SilentlyContinue
 $zipFinal = Join-Path $Envoi $nomZip
 if (Test-Path $zipFinal) { Remove-Item $zipFinal -Force }
+Write-Host '  ⏳ Mise en zip du rapport...' -ForegroundColor DarkYellow
 Compress-Archive -Path (Join-Path $dossier '*') -DestinationPath $zipFinal -CompressionLevel Optimal
 Remove-Item $dossier -Recurse -Force
 $taille = [math]::Round((Get-Item $zipFinal).Length / 1MB, 1)
 Ok "$nomZip ($taille Mo)"
 
 Write-Host ''
-Write-Host '  TERMINE !' -ForegroundColor Green
+Write-Host '  ╔══════════════════════════════════════════════════════╗' -ForegroundColor Green
+Write-Host '  ║   ✅  C EST FINI ! Tu peux fermer cette fenetre.      ║' -ForegroundColor Green
+Write-Host '  ╚══════════════════════════════════════════════════════╝' -ForegroundColor Green
+Titre '✅ TERMINE - CS2 Skins 3D'
+try { [console]::Beep(660, 150); [console]::Beep(880, 250) } catch { }
 Write-Host "  1) Rapport de controle : $zipFinal" -ForegroundColor Green
 if (-not $Test) {
   $go = [math]::Round(((Get-ChildItem -Path $pourSite -Recurse -File | Measure-Object -Property Length -Sum).Sum) / 1GB, 2)

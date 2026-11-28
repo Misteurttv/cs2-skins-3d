@@ -53,7 +53,9 @@ const copierJeu = (rel) => {
 const lister = (dir) => existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String).filter((f) => statSync(path.join(dir, f)).isFile()) : []
 
 // 1. Toutes les fiches de la visionneuse (JSON et shaders) : petites, et la visionneuse en a besoin.
-for (const f of lister(VIEWER)) copier(path.join(VIEWER, f), path.join(SORTIE, 'web', 'extracted', 'viewer', f))
+// (hors test, rapport léger : seulement l'index et le diagnostic des stickers, pas les milliers de fiches ni d'images)
+const LEGER = !args.test
+for (const f of LEGER ? ['index.json', 'stickers-diagnostic.json'].filter((x) => existsSync(path.join(VIEWER, x))) : lister(VIEWER)) copier(path.join(VIEWER, f), path.join(SORTIE, 'web', 'extracted', 'viewer', f))
 // 2. Le rapport de fabrication (ce qui a marché, ce qui a raté, le contrôle des armes).
 copier(path.join(EXTRACTED, 'work', 'build-report.json'), path.join(SORTIE, 'rapport', 'build-report.json'))
 copier(path.join(EXTRACTED, 'work', 'sizes.json'), path.join(SORTIE, 'rapport', 'sizes.json'))
@@ -69,7 +71,7 @@ const citesDans = (obj, out = new Set()) => {
 }
 const lire = (f) => JSON.parse(readFileSync(f, 'utf8'))
 
-if (!args.test) {
+if (!args.test && !LEGER) {
   // Deux skins par arme : de quoi vérifier chaque arme sans envoyer des Go.
   const parArme = new Map()
   for (const s of index.skins) { const l = parArme.get(s.item) ?? []; if (l.length < 2) l.push(s); parArme.set(s.item, l) }
@@ -95,7 +97,7 @@ if (!args.test) {
   console.log(`Skins du test : ${choisis.map((s) => s.name).join(', ')}`)
 }
 // 3 bis. Les images officielles des skins (petites) : toutes, pour les miniatures et les comparaisons.
-for (const sk of index.skins) if (sk.icon) copierJeu(sk.icon)
+if (!LEGER) for (const sk of index.skins) if (sk.icon) copierJeu(sk.icon)
 
 // 3 ter. Contrôle automatique : pour chaque arme, les skins, et ce qui cloche (texture d'essai, style inconnu,
 // fichier cité mais absent, image officielle absente). Affiché dans la fenêtre et gardé dans rapport/controle.json.
@@ -146,8 +148,15 @@ if (args.site) {
     n++; taille += st.size
     if (NOUV && debutRun && st.mtimeMs >= debutRun - 2000) { lier(de, path.join(NOUV, path.relative(SITE, vers))); nNouv++; tNouv += st.size }
   }
-  for (const f of lister(VIEWER)) poser(path.join(VIEWER, f), path.join(ARMES, 'extracted', 'viewer', f))
-  for (const f of lister(GAME)) {
+  const tousViewer = lister(VIEWER), tousGame = lister(GAME), total = tousViewer.length + tousGame.length
+  let vus = 0, dernierPct = -1
+  const avance = () => {
+    const pct = Math.floor((++vus / total) * 100)
+    if (pct !== dernierPct && (pct % 5 === 0 || vus === total)) { dernierPct = pct; console.log(`  ⏳ [${String(pct).padStart(3)} %] fichiers prepares pour le site : ${vus}/${total}`); process.stdout.write(`\x1b]0;⏳ ${pct} % - Etape ${process.env.CZ_ETAPE ?? ''} - preparation\x07`) }
+  }
+  for (const f of tousViewer) { poser(path.join(VIEWER, f), path.join(ARMES, 'extracted', 'viewer', f)); avance() }
+  for (const f of tousGame) {
+    avance()
     if (f.endsWith('.png') && existsSync(path.join(GAME, f.replace(/\.png$/, '.webp')))) continue
     if (/\.(png|webp|exr|glb)$/.test(f)) poser(path.join(GAME, f), path.join(ARMES, 'extracted', 'game', f))
   }
