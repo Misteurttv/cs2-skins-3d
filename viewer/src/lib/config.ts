@@ -21,7 +21,8 @@ export const WEB_ORIGIN: string = (() => {
 })()
 
 
-export const STICKER_MOVE_RANGE: [number, number] = [0.3, 0.15]
+// Counter Zone : toute l'arme (c'est le masque du jeu qui décide où un sticker peut aller, comme dans CS2)
+export const STICKER_MOVE_RANGE: [number, number] = [1, 1]
 
 
 export const CHARM_MOVE_RANGE: [number, number] = [12, 4]
