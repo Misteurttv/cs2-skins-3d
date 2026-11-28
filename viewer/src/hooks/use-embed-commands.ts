@@ -74,6 +74,10 @@ export function useEmbedCommands(context: Context): void {
           void png(c).then((image) => { if (image) reply({ type: 'cs3d:renderAngle', id: command.id, image }) })
           break
         }
+        case 'cs3d:pose':
+          // Counter Zone : l'objet tourné en direct (le Studio pilote la rotation).
+          viewer?.setPose(Number(command.yaw) || 0, Number(command.pitch) || 0)
+          break
         case 'cs3d:openShare':
           openShare()
           break

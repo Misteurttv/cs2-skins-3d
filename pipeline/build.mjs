@@ -328,6 +328,19 @@ for (const { def } of guns) {
 // ── Round 4: textures ──────────────────────────────────────────────────────────────────────────────────────────────
 const textureFiles = new Map()
 const missingTextures = new Set()
+// ── Counter Zone : les matériaux des stickers (pour les coller sur l'arme en 3D) ───────────────────────────────────
+// items_game : sticker_kits.*.sticker_material « dreamhack/dh_gologo1 » → stickers/dreamhack/dh_gologo1.vmat.
+const stickerMats = new Map()
+if (econ.stickers.length) {
+  for (const e of econ.stickers) {
+    const k = IG.sticker_kits?.[e.id]; if (!k?.sticker_material) continue
+    const m = [`stickers/${k.sticker_material}.vmat`, `materials/stickers/${k.sticker_material}.vmat`].find((c) => FILES.has(c + '_c'))
+    if (m) stickerMats.set(e, m)
+  }
+  loadMaterials([...stickerMats.values()], 'jobs-stickers')
+  console.log(`stickers 3D : ${[...stickerMats.values()].filter((m) => materials.has(m)).length} materiaux sur ${econ.stickers.length} stickers`)
+}
+
 /** Each texture's average colour (its vtex Reflectivity), by file under GAME_ROOT: the newer gloves' TextureAverageColor. */
 const textureAverages = {}
 {
@@ -812,7 +825,46 @@ if (firstGlove) written.push(writeJson('firstperson/arms.json', firstGlove))
 for (const [file, empty] of Object.entries({
   'stickers.json': { scratches: '', stickers: [] }, 'charms.json': { charms: [] }, 'pins.json': { pins: [], models: {} },
   'patches.json': { patches: [], card: { color: '', normal: '' } }, 'pets.json': { pets: [], models: {} }, 'pets/anim_index.json': { skeletons: {}, clips: [] },
-})) written.push(writeJson(file, empty))
+})) if (!(file === 'stickers.json' && stickerMats.size)) written.push(writeJson(file, empty))
+
+// Counter Zone : stickers.json (la liste) et stickers/<id>.json (le matériau de chacun), au format de la visionneuse.
+if (stickerMats.size) {
+  const liste = [], diag = []
+  let scratches = ''
+  for (const [e, mp] of stickerMats) {
+    const m = materials.get(mp); if (!m) continue
+    const T = m.textures ?? {}, F = m.floats ?? {}, V = m.vectors ?? {}, I = m.ints ?? {}
+    const cherche = (re, sauf = /$^/) => { const n = Object.keys(T).find((x) => re.test(x) && !sauf.test(x)); return n ? tex(T[n]) : null }
+    const color = cherche(/sticker|color/i, /normal|rough|sfx|holo|glitter|scratch|mask|spectrum/i)
+    if (!color) continue
+    if (!scratches) scratches = cherche(/scratch/i) ?? ''
+    const drapeau = (re) => Object.entries(I).some(([n, v]) => re.test(n) && Number(v))
+    const fl = (re, d) => { const n = Object.keys(F).find((x) => re.test(x)); return n != null ? Number(F[n]) : d }
+    const ve = (re, d) => { const n = Object.keys(V).find((x) => re.test(x)); return n != null ? V[n] : d }
+    const code = e.code ?? ''
+    const kind = /holo/i.test(code) ? 'holo' : /glitter/i.test(code) ? 'glitter' : /lenticular/i.test(code) ? 'lenticular' : /foil|gold|chrome/i.test(code) ? 'foil' : 'paper'
+    const sfx = cherche(/sfx/i), spectrum = cherche(/spectrum/i), glitterNormal = cherche(/glitter.*normal/i)
+    const tint = ve(/tint/i, [1, 1, 1, 1])
+    const def = {
+      id: code, name: e.name, rarity: null, color, normalRough: cherche(/normal/i, /glitter/i) ?? undefined,
+      sfx: sfx ?? undefined, spectrum: spectrum ?? undefined, glitterNormal: glitterNormal ?? undefined,
+      metallic: drapeau(/metal|foil/i) || kind === 'foil', holo: drapeau(/holo/i) || kind === 'holo' || kind === 'lenticular',
+      glitter: drapeau(/glitter/i) || kind === 'glitter', paper: drapeau(/paper/i) || kind === 'paper',
+      selfIllum: drapeau(/self_?illum/i), autoFit: drapeau(/auto_?fit/i), legacyTint: drapeau(/legacy/i),
+      preserveRough: drapeau(/preserve/i), clampSpectrumV: drapeau(/clamp/i),
+      tint: [Number(tint[0] ?? 1), Number(tint[1] ?? 1), Number(tint[2] ?? 1)], tintSaturate: fl(/saturat/i, 0),
+      colorBoost: fl(/^g_f?colorboost|color_?boost/i, 1), sfxColorBoost: fl(/sfx.*boost/i, 1), glitterScale: fl(/glitter.*scale/i, 1),
+      wearBias: (() => { const w = ve(/wearbias/i, [0, 0]); return [Number(w[0] ?? 0), Number(w[1] ?? 0)] })(), scratches: fl(/wearscratch|scratches/i, 0),
+    }
+    written.push(writeJson(`stickers/${code}.json`, def))
+    liste.push([code, e.name, null, kind, e.id])
+    if (diag.length < 12) diag.push({ code, material: mp, shader: m.shader, textures: T, floats: F, vectors: V, ints: I })
+  }
+  written.push(writeJson('stickers.json', { scratches, stickers: liste }))
+  // Pour vérifier les réglages avec quelques vrais matériaux (à envoyer si les stickers en 3D ont un souci).
+  written.push(writeJson('stickers-diagnostic.json', diag))
+  console.log(`stickers 3D : ${liste.length} prets a etre colles sur les armes`)
+}
 
 // ── Sizes ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** A file's size; a texture's WebP when compress.mjs has made one (the viewer loads it first). */

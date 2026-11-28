@@ -29,6 +29,12 @@ import { clampFloat } from '@/lib/wear'
 export function EmbedPage() {
   const [initialParams] = useSearchParams()
   const [initial] = useState(() => parseEmbedParams(initialParams))
+  // Counter Zone : fond transparent jusqu'au bout (la page elle-même aussi), pour poser l'objet sur le décor du parent.
+  useEffect(() => {
+    if (!initial.transparent) return
+    document.documentElement.style.background = 'transparent'
+    document.body.style.background = 'transparent'
+  }, [initial.transparent])
   const viewportRef = useRef<HTMLDivElement>(null)
   const mainRef = useRef<HTMLElement>(null)
   const pendingOptions = useRef<EmbedOptions>(initial.options)

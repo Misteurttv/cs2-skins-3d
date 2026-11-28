@@ -241,7 +241,9 @@ export class SkinViewer {
     this.placeLights()
     for (const finish of this.loaded.finishes) if (isGlove(finish)) finish.update(this.renderer)
     if (!this.firstPerson && !this.fixed.active) this.controls.update()
-    this.map.render()
+    // Counter Zone : piloté par le Studio, l'objet est dessiné seul sur fond transparent (le décor est celui du Studio).
+    if (this.czPose) { this.scene.background = null; this.renderer.setClearColor(0x000000, 0); this.renderer.render(this.scene, this.camera) }
+    else this.map.render()
     this.framesDrawn++
     for (const w of this.drawWaiters.splice(0)) {
       if (this.framesDrawn >= w.frame) w.resolve()
@@ -840,6 +842,15 @@ export class SkinViewer {
     return sides
   }
 
+  /** Counter Zone : la pose voulue par le Studio (degrés), gardée tant qu'aucune autre n'arrive. */
+  private czPose: { yaw: number; pitch: number; rx: number; ry: number } | null = null
+  setPose(yaw: number, pitch: number): void {
+    if (!this.czPose) { this.autoRotate = false; this.resetView(); if (this.fixed.active) this.fixed.step(); this.czPose = { yaw: 0, pitch: 0, rx: this.holder.rotation.x, ry: this.holder.rotation.y } }
+    this.czPose.yaw = yaw; this.czPose.pitch = pitch
+    this.holder.rotation.y = this.czPose.ry + (yaw * Math.PI) / 180
+    this.holder.rotation.x = this.czPose.rx + (pitch * Math.PI) / 180
+  }
+
   /** Counter Zone : l'objet seul, tourné de `yaw` degrés et penché de `pitch` degrés depuis la vue de face. */
   renderAngle(longSide: number, yaw: number, pitch: number): HTMLCanvasElement {
     const settle = () => { if (this.fixed.active) this.fixed.step() }
@@ -854,6 +865,7 @@ export class SkinViewer {
     this.holder.rotation.x = rx; this.holder.rotation.y = ry
     if (this.isKnife()) this.setKnifePose(pose)
     this.resetView(); settle()
+    if (this.czPose) { const p = this.czPose; this.czPose = null; this.setPose(p.yaw, p.pitch) }
     return c
   }
 

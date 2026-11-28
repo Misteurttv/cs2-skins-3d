@@ -47,6 +47,8 @@ export interface EmbedOptions {
   pet_color?: number
   /** The clip a pet plays (`chick_trick05`; empty = its default idle). */
   pet_animation?: string
+  /** Counter Zone : les stickers de l'arme, au format du paramètre `st` (id~slot~usure~x~y~rotation~taille, …). */
+  stickers?: string
 }
 
 export type EmbedCommand =
@@ -59,6 +61,7 @@ export type EmbedCommand =
   | { type: 'cs3d:screenshot'; id?: string }
   | { type: 'cs3d:screenshots'; id?: string; longSide?: number }
   | { type: 'cs3d:renderAngle'; id?: string; yaw?: number; pitch?: number; longSide?: number }
+  | { type: 'cs3d:pose'; yaw?: number; pitch?: number }
   | { type: 'cs3d:getState'; id?: string }
   | { type: 'cs3d:share'; id?: string }
   | { type: 'cs3d:openShare' }

@@ -18,6 +18,7 @@ export function useEmbedOptions(state: ViewerStateApi, { setLighting, setViewmod
     const patch: Record<string, string | number | null> = {}
     if (o.float !== undefined) patch.float = o.float.toFixed(4)
     if (o.seed !== undefined) patch.seed = o.seed
+    if (o.stickers !== undefined) patch.st = o.stickers || null
     if (o.view !== undefined) patch.fp = o.view === 'fpv' ? 1 : null
     if (o.loadout_gloves !== undefined) patch.fpg = o.loadout_gloves || null
     if (o.loadout_agent !== undefined) patch.fpa = o.loadout_agent || null
