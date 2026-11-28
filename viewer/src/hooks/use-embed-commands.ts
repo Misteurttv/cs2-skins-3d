@@ -74,6 +74,14 @@ export function useEmbedCommands(context: Context): void {
           void png(c).then((image) => { if (image) reply({ type: 'cs3d:renderAngle', id: command.id, image }) })
           break
         }
+        case 'cs3d:edit':
+          // Counter Zone : attraper les stickers à la souris (la visionneuse suit la surface de l'arme sous la souris).
+          viewer?.setEditing(command.on ? {
+            onStickerPick: (index) => emit({ type: 'cs3d:stickerPick', index }),
+            onStickerMove: (index, offset) => emit({ type: 'cs3d:stickerMove', index, offset: [offset[0], offset[1]] }),
+            onCharmMove: () => {},
+          } : null)
+          break
         case 'cs3d:pose':
           // Counter Zone : l'objet tourné en direct (le Studio pilote la rotation).
           viewer?.setPose(Number(command.yaw) || 0, Number(command.pitch) || 0)

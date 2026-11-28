@@ -62,12 +62,15 @@ export type EmbedCommand =
   | { type: 'cs3d:screenshots'; id?: string; longSide?: number }
   | { type: 'cs3d:renderAngle'; id?: string; yaw?: number; pitch?: number; longSide?: number }
   | { type: 'cs3d:pose'; yaw?: number; pitch?: number }
+  | { type: 'cs3d:edit'; on?: boolean }
   | { type: 'cs3d:getState'; id?: string }
   | { type: 'cs3d:share'; id?: string }
   | { type: 'cs3d:openShare' }
 
 export type EmbedEvent =
   | { type: 'cs3d:ready'; version: number }
+  | { type: 'cs3d:stickerPick'; index: number }
+  | { type: 'cs3d:stickerMove'; index: number; offset: [number, number] }
   | { type: 'cs3d:loading' }
   | { type: 'cs3d:loaded'; item: EmbedItemInfo }
   | { type: 'cs3d:error'; message: string }

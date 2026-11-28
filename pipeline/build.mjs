@@ -834,27 +834,28 @@ if (stickerMats.size) {
   for (const [e, mp] of stickerMats) {
     const m = materials.get(mp); if (!m) continue
     const T = m.textures ?? {}, F = m.floats ?? {}, V = m.vectors ?? {}, I = m.ints ?? {}
-    const cherche = (re, sauf = /$^/) => { const n = Object.keys(T).find((x) => re.test(x) && !sauf.test(x)); return n ? tex(T[n]) : null }
-    const color = cherche(/sticker|color/i, /normal|rough|sfx|holo|glitter|scratch|mask|spectrum/i)
+    // Les noms exacts du shader csgo_weapon_sticker (vérifiés sur les vrais matériaux, stickers-diagnostic.json).
+    // (la visionneuse lit les images des stickers depuis la racine des fichiers 3D : extracted/game/…)
+    const t = (n) => { const f = T[n] ? tex(T[n]) : null; return f ? 'extracted/game/' + f : null }
+    const b = (n) => Number(I[n]) === 1
+    const fl = (n, d) => (F[n] != null ? Number(F[n]) : d)
+    const color = t('g_tSticker0')
     if (!color) continue
-    if (!scratches) scratches = cherche(/scratch/i) ?? ''
-    const drapeau = (re) => Object.entries(I).some(([n, v]) => re.test(n) && Number(v))
-    const fl = (re, d) => { const n = Object.keys(F).find((x) => re.test(x)); return n != null ? Number(F[n]) : d }
-    const ve = (re, d) => { const n = Object.keys(V).find((x) => re.test(x)); return n != null ? V[n] : d }
+    if (!scratches) scratches = t('g_tStickerScratches') ?? ''
     const code = e.code ?? ''
-    const kind = /holo/i.test(code) ? 'holo' : /glitter/i.test(code) ? 'glitter' : /lenticular/i.test(code) ? 'lenticular' : /foil|gold|chrome/i.test(code) ? 'foil' : 'paper'
-    const sfx = cherche(/sfx/i), spectrum = cherche(/spectrum/i), glitterNormal = cherche(/glitter.*normal/i)
-    const tint = ve(/tint/i, [1, 1, 1, 1])
+    const kind = b('g_bHolographicSticker0') ? (/lenticular/i.test(code) ? 'lenticular' : 'holo') : b('g_bGlitterSticker0') ? 'glitter' : b('g_bMetallicSticker0') ? 'foil' : 'paper'
+    const tint = V.g_vColorTintSticker0 ?? [1, 1, 1, 0], wb = V.g_vWearBiasSticker0 ?? [0, 0, 0, 0]
+    const selfKey = Object.keys(I).find((n) => /self.?illum/i.test(n) && /sticker0/i.test(n)), presKey = Object.keys(I).find((n) => /preserve/i.test(n) && /sticker0/i.test(n))
     const def = {
-      id: code, name: e.name, rarity: null, color, normalRough: cherche(/normal/i, /glitter/i) ?? undefined,
-      sfx: sfx ?? undefined, spectrum: spectrum ?? undefined, glitterNormal: glitterNormal ?? undefined,
-      metallic: drapeau(/metal|foil/i) || kind === 'foil', holo: drapeau(/holo/i) || kind === 'holo' || kind === 'lenticular',
-      glitter: drapeau(/glitter/i) || kind === 'glitter', paper: drapeau(/paper/i) || kind === 'paper',
-      selfIllum: drapeau(/self_?illum/i), autoFit: drapeau(/auto_?fit/i), legacyTint: drapeau(/legacy/i),
-      preserveRough: drapeau(/preserve/i), clampSpectrumV: drapeau(/clamp/i),
-      tint: [Number(tint[0] ?? 1), Number(tint[1] ?? 1), Number(tint[2] ?? 1)], tintSaturate: fl(/saturat/i, 0),
-      colorBoost: fl(/^g_f?colorboost|color_?boost/i, 1), sfxColorBoost: fl(/sfx.*boost/i, 1), glitterScale: fl(/glitter.*scale/i, 1),
-      wearBias: (() => { const w = ve(/wearbias/i, [0, 0]); return [Number(w[0] ?? 0), Number(w[1] ?? 0)] })(), scratches: fl(/wearscratch|scratches/i, 0),
+      id: code, name: e.name, rarity: null, color,
+      normalRough: t('g_tNormalRoughnessSticker0') ?? undefined, sfx: t('g_tSfxMaskSticker0') ?? undefined,
+      spectrum: t('g_tHoloSpectrumSticker0') ?? undefined, glitterNormal: t('g_tGlitterNormalSticker0') ?? undefined,
+      metallic: b('g_bMetallicSticker0'), holo: b('g_bHolographicSticker0'), glitter: b('g_bGlitterSticker0'), paper: b('g_bPaperBackingSticker0'),
+      selfIllum: selfKey ? b(selfKey) : false, autoFit: b('g_bAutomaticPBRColorFittingSticker0'), legacyTint: b('g_bLegacyTintMultiplySticker0'),
+      preserveRough: presKey ? b(presKey) : false, clampSpectrumV: b('g_bClampSpectrumVSticker0'),
+      tint: [Number(tint[0] ?? 1), Number(tint[1] ?? 1), Number(tint[2] ?? 1)], tintSaturate: fl('g_flTintSaturateSticker0', 1),
+      colorBoost: fl('g_flColorBoostSticker0', 1), sfxColorBoost: fl('g_flSfxColorBoostSticker0', 1), glitterScale: fl('g_flGlitterScaleSticker0', 1),
+      wearBias: [Number(wb[0] ?? 0), Number(wb[1] ?? 0)], scratches: fl('g_fWearScratchesSticker0', 0),
     }
     written.push(writeJson(`stickers/${code}.json`, def))
     liste.push([code, e.name, null, kind, e.id])

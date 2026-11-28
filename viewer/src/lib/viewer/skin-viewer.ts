@@ -845,7 +845,7 @@ export class SkinViewer {
   /** Counter Zone : la pose voulue par le Studio (degrés), gardée tant qu'aucune autre n'arrive. */
   private czPose: { yaw: number; pitch: number; rx: number; ry: number } | null = null
   setPose(yaw: number, pitch: number): void {
-    if (!this.czPose) { this.autoRotate = false; this.resetView(); if (this.fixed.active) this.fixed.step(); this.czPose = { yaw: 0, pitch: 0, rx: this.holder.rotation.x, ry: this.holder.rotation.y } }
+    if (!this.czPose) { this.controls.enabled = false; this.autoRotate = false; this.resetView(); if (this.fixed.active) this.fixed.step(); this.czPose = { yaw: 0, pitch: 0, rx: this.holder.rotation.x, ry: this.holder.rotation.y } }
     this.czPose.yaw = yaw; this.czPose.pitch = pitch
     this.holder.rotation.y = this.czPose.ry + (yaw * Math.PI) / 180
     this.holder.rotation.x = this.czPose.rx + (pitch * Math.PI) / 180
