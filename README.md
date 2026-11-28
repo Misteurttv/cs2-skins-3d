@@ -6,7 +6,7 @@ Fabrique **les skins de Counter-Strike 2 en 3D**, à partir de **ton propre jeu 
 
 ## Ce qu'il faut
 - Windows 10 ou 11 (64 bits), CS2 installé par Steam.
-- 60 Go libres sur C: pour tout (30 Go pour les armes seules, 8 Go pour un test).
+- 60 Go libres sur C: pour tout (30 Go pour les armes seules).
 - Une connexion internet la première fois (le logiciel télécharge ses outils officiels : Node.js, .NET, ValveResourceFormat, cwebp).
 
 Aucun compte, aucun mot de passe, aucune clé. Le jeu est seulement **lu**, jamais modifié.
@@ -14,13 +14,10 @@ Aucun compte, aucun mot de passe, aucune clé. Le jeu est seulement **lu**, jama
 ## Utilisation
 1. Télécharge le projet (**Code → Download ZIP**) et extrais-le dans `C:\CounterZone-3D\logiciel`.
 2. Ferme CS2.
-3. Double-clique sur un des fichiers :
-   - `LANCER-TEST-AK47.bat` : test rapide sur l'AK-47 ;
-   - `LANCER-TEST-M4A4.bat` : test complet de la M4A4 ;
-   - `LANCER.bat` : un **menu** te demande quoi fabriquer :
-     1. **tout d'un coup** (armes, couteaux, gants, agents, stickers, patchs, porte-clés) ;
-     2. toutes les armes ; 3. les couteaux ; 4. les gants ; 5. les agents ; 6. stickers, patchs et porte-clés ;
-     7. **une seule arme** : tu tapes son nom (ex. `USP`, `AK-47`, `M4` fait la M4A4 et la M4A1-S).
+3. Double-clique sur `LANCER.bat` : un **menu** te demande quoi fabriquer :
+   1. **tout d'un coup** (armes, couteaux, gants, agents, stickers, patchs, porte-clés) ;
+   2. toutes les armes ; 3. les couteaux ; 4. les gants ; 5. les agents ; 6. stickers, patchs et porte-clés ;
+   7. **une seule arme** : tu tapes son nom (ex. `USP`, `AK-47`, `M4` fait la M4A4 et la M4A1-S).
 4. Pendant le travail, le **pourcentage** et le temps restant s'affichent (ex. `[ 42 %] textures : 630/1500 (encore ~12 min)`).
 5. À la fin, la fenêtre affiche un **contrôle automatique** et ouvre le dossier des résultats.
 
@@ -62,7 +59,7 @@ Builds **every CS2 gun skin in 3D from your own installed game**: 35 weapons, ab
 **How to use:**
 1. Extract the project to `C:\CounterZone-3D\logiciel`.
 2. Close CS2.
-3. Run `LANCER-TEST-AK47.bat` (quick test) or `LANCER.bat`: a menu lets you build everything at once (guns, knives, gloves, agents, stickers, patches, charms), one family, or a single gun by name (e.g. `USP`). Progress is shown as a percentage. Nothing already built is built again, and an interrupted run resumes where it stopped; `a-envoyer\nouveautes-seulement` holds only the files new in this run.
+3. Run `LANCER.bat`: a menu lets you build everything at once (guns, knives, gloves, agents, stickers, patches, charms), one family, or a single gun by name (e.g. `USP`). Progress is shown as a percentage. Nothing already built is built again, and an interrupted run resumes where it stopped; `a-envoyer\nouveautes-seulement` holds only the files new in this run.
 
 Results go to `C:\CounterZone-3D\a-envoyer`. Re-running only rebuilds what changed.
 

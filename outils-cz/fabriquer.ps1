@@ -1,6 +1,6 @@
 ﻿# CS2 Skins 3D - fabrique les skins des armes de CS2 en 3D, à partir du jeu installé.
 #
-# Lancé par LANCER-TEST-AK47.bat (test : AK-47 seulement) ou LANCER-TOUT.bat (armes, couteaux, gants, agents,
+# Lancé par LANCER.bat (menu) (armes, couteaux, gants, agents,
 # stickers, patchs, porte-clés). Ce qui est déjà fait est gardé : relancer ne fabrique que ce qui manque.
 # Tout est rangé dans C:\CounterZone-3D :
 #   outils\      Node.js, .NET, ValveResourceFormat, cwebp, l'outil C# compilé (téléchargés une seule fois)
