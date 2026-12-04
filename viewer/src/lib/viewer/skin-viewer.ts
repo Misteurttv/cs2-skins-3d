@@ -211,6 +211,22 @@ export class SkinViewer {
       this.pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1))
     })
     canvas.addEventListener('pointerleave', () => this.pointer.set(0, 0))
+    // Counter Zone : la molette zoome aussi PENDANT qu'on fait tourner l'objet (bouton de la souris enfoncé). Les
+    // contrôles d'orbite l'ignorent à ce moment-là, et la page défilait à la place.
+    let appui = false
+    canvas.addEventListener('pointerdown', () => { appui = true })
+    window.addEventListener('pointerup', () => { appui = false })
+    window.addEventListener('pointercancel', () => { appui = false })
+    canvas.addEventListener('wheel', (e) => {
+      const c = this.controls
+      if (!appui || !c.enabled || !c.enableZoom) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      const vers = this.camera.position.clone().sub(c.target)
+      const d = Math.max(c.minDistance, Math.min(c.maxDistance, vers.length() * Math.pow(0.95, -Math.sign(e.deltaY) * Math.min(3, Math.abs(e.deltaY) / 100 || 1))))
+      this.camera.position.copy(c.target).add(vers.setLength(d))
+      c.update()
+    }, { passive: false, capture: true })
     /** First person: left click fires (a gun's shot, a knife's slash), right click is the secondary attack (a stab, the revolver's alt fire). */
     const pointerAttacks = opts.pointerAttacks !== false
     canvas.addEventListener('pointerdown', (e) => {
