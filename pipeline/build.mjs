@@ -234,7 +234,7 @@ const loadKv = (paths, round) => {
 const models = [...new Set([...knives.map((k) => k.def.model_player), ...guns.map((g) => g.def.model_player), ...gloves.map((g) => g.def.model_player), ...agents.map((a) => a.model_player)])]
 // ── Counter Zone : StatTrak, étape A (diagnostic). Tous les fichiers du jeu qui parlent de StatTrak, et ses modèles 3D
 // (le petit boîtier), extraits comme les armes pour pouvoir l'afficher ensuite.
-const stattrakFichiers = guns.length ? [...FILES].filter((f) => /stat_?tra(c)?k/i.test(f)).sort().slice(0, 400) : []
+const stattrakFichiers = guns.length || knives.length ? [...FILES].filter((f) => /stat_?tra(c)?k/i.test(f)).sort().slice(0, 400) : []
 const stattrakModeles = stattrakFichiers.filter((f) => /\.vmdl_c$/.test(f)).map((f) => f.replace(/_c$/, ''))
 for (const m of stattrakModeles) if (!models.includes(m)) models.push(m)
 {
@@ -583,50 +583,13 @@ const skeleton = (info) => ({ bones: info.skeleton.bones, parents: info.skeleton
 const index = { items: {}, skins: [] }
 const written = []
 
-for (const { def, kits } of knives) {
-  const info = modelInfo(def.model_player)
-  const meshes = meshDrawCalls(info)
-  const displayName = tr(def.item_name)
-  index.items[def.name] = { displayName, type: 'Knife', glb: true, meshes: Object.keys(meshes), defindex: def.index }
-  written.push(writeJson(`items/${def.name}.json`, {
-    name: def.name, displayName, type: 'Knife', class: def.name, glb: glbPath(def.model_player), meshes, stickerSlots: [], keychainAnchors: [],
-  }))
-  for (const kit of kits) {
-    let data
-    try {
-      data = kit.vanilla ? vanillaKit() : knifeKit(kit)
-    } catch (e) { fail(def.name, kit.name, 'kit', e); continue }
-    written.push(writeJson(`kits/${kit.name}.json`, data))
-    index.skins.push({
-      item: def.name, kit: kit.name, name: data.displayName, paintIndex: kit.index, style: data.style,
-      shader: data.shader, rarity: kit.rarity, floatMin: data.floatMin, floatMax: data.floatMax, render: '',
-      icon: tex(gunIcons[`${def.name}|${kit.name}`]) ?? '',
-    })
-  }
-}
-
-// ── Counter Zone: the guns' items and finishes ─────────────────────────────────────────────────────────────────────
-/** The model's StickerMarkup and KeychainMarkup (its key values): sticker slots and charm areas, per body. */
-function gunMarkup(info) {
-  let kv = {}
-  try { kv = info.keyValueText ? parseKv3(info.keyValueText) : {} } catch (e) { kv = {} }
-  const stickerSlots = (kv.StickerMarkup ?? []).filter((e) => e && 'Index' in e && 'Offset' in e && !e.Deprecated).map((e) => ({
-    index: Number(e.Index), mesh: e.LegacyModel ? 'body_legacy' : 'body_hd', legacy: !!e.LegacyModel,
-    offset: [Number(e.Offset[0]), Number(e.Offset[1])], scale: Number(e.Scale ?? 0), rotation: Number(e.Rotation ?? 0),
-  }))
-  const keychainAnchors = (kv.KeychainMarkup ?? []).filter((e) => Array.isArray(e?.Corners) && e.Corners.length === 12).map((e) => ({
-    legacy: !!e.LegacyModel, bone: String(e.BoneName ?? ''), default: !!e.DefaultLocation,
-    corners: [0, 3, 6, 9].map((i) => e.Corners.slice(i, i + 3).map(Number)),
-  }))
-  return { stickerSlots, keychainAnchors, keys: Object.keys(kv), kv }
-}
-/** What the test run needs to check: each gun's meshes, draw calls and their textures, and what was found for stickers. */
-const gunDiagnostics = {}
 // Counter Zone : StatTrak. Les points d'accroche de chaque modèle d'arme (rangés dans ses maillages), et parmi eux
 // celui du module StatTrak, ramené dans l'espace du modèle (celui des points des stickers et porte-clés).
 const accroches = new Map()
-if (guns.length) {
-  const r = extract(guns.map((g) => ({ kind: 'attachments', path: g.def.model_player, out: workFile(g.def.model_player, '.attachments.json') })), path.join(WORK, 'jobs-stattrak'))
+// Les couteaux aussi : ils ont leur propre module (plus petit, chiffres gravés).
+const avecAccroches = [...guns, ...knives]
+if (avecAccroches.length) {
+  const r = extract(avecAccroches.map((g) => ({ kind: 'attachments', path: g.def.model_player, out: workFile(g.def.model_player, '.attachments.json') })), path.join(WORK, 'jobs-stattrak'))
   for (const [p, e] of r) if (!e.error) { try { accroches.set(p, readJson(e.out)) } catch { /* illisible */ } } else accroches.set(p, { erreur: e.error })
 }
 const qMul = (a, b) => [
@@ -660,6 +623,59 @@ function versModele(a, squelette) {
   return { pos: qRot(rot, a.decalage).map((x, k) => +(x + pos[k]).toFixed(4)), rot: qMul(rot, r).map((x) => +x.toFixed(6)) }
 }
 const stattrakDiag = {}
+/** Le point du module StatTrak d'un modèle (et celui de son ancien modèle), noté dans le diagnostic. */
+function pointStatTrak(def, couteau = false) {
+  const acc = accroches.get(def.model_player) ?? {}
+  const liste = listeAccroches(acc.meshes ?? []).concat(listeAccroches(acc.model ?? {}))
+  const pointST = liste.find((a) => /^stat_?tra(c)?k$/i.test(a.nom)) ?? liste.find((a) => /stat_?tra(c)?k/i.test(a.nom) && !/legacy/i.test(a.nom)) ?? null
+  const pointLegacy = liste.find((a) => /^stat_?tra(c)?k_legacy$/i.test(a.nom)) ?? null
+  const stattrak = pointST ? { nom: pointST.nom, os: pointST.os, ...versModele(pointST, acc.skeleton) } : null
+  // L'ancien modèle de l'arme (skins « legacy ») a son propre point.
+  if (stattrak && pointLegacy) stattrak.legacy = versModele(pointLegacy, acc.skeleton)
+  stattrakDiag[def.name] = { model: def.model_player, couteau, erreur: acc.erreur ?? null, accroches: liste.map((a) => a.nom), stattrak, brut: pointST?.brut ?? null }
+  return stattrak
+}
+
+for (const { def, kits } of knives) {
+  const info = modelInfo(def.model_player)
+  const meshes = meshDrawCalls(info)
+  const displayName = tr(def.item_name)
+  index.items[def.name] = { displayName, type: 'Knife', glb: true, meshes: Object.keys(meshes), defindex: def.index }
+  written.push(writeJson(`items/${def.name}.json`, {
+    name: def.name, displayName, type: 'Knife', class: def.name, glb: glbPath(def.model_player), meshes, stickerSlots: [], keychainAnchors: [],
+    stattrak: pointStatTrak(def, true),
+  }))
+  for (const kit of kits) {
+    let data
+    try {
+      data = kit.vanilla ? vanillaKit() : knifeKit(kit)
+    } catch (e) { fail(def.name, kit.name, 'kit', e); continue }
+    written.push(writeJson(`kits/${kit.name}.json`, data))
+    index.skins.push({
+      item: def.name, kit: kit.name, name: data.displayName, paintIndex: kit.index, style: data.style,
+      shader: data.shader, rarity: kit.rarity, floatMin: data.floatMin, floatMax: data.floatMax, render: '',
+      icon: tex(gunIcons[`${def.name}|${kit.name}`]) ?? '',
+    })
+  }
+}
+
+// ── Counter Zone: the guns' items and finishes ─────────────────────────────────────────────────────────────────────
+/** The model's StickerMarkup and KeychainMarkup (its key values): sticker slots and charm areas, per body. */
+function gunMarkup(info) {
+  let kv = {}
+  try { kv = info.keyValueText ? parseKv3(info.keyValueText) : {} } catch (e) { kv = {} }
+  const stickerSlots = (kv.StickerMarkup ?? []).filter((e) => e && 'Index' in e && 'Offset' in e && !e.Deprecated).map((e) => ({
+    index: Number(e.Index), mesh: e.LegacyModel ? 'body_legacy' : 'body_hd', legacy: !!e.LegacyModel,
+    offset: [Number(e.Offset[0]), Number(e.Offset[1])], scale: Number(e.Scale ?? 0), rotation: Number(e.Rotation ?? 0),
+  }))
+  const keychainAnchors = (kv.KeychainMarkup ?? []).filter((e) => Array.isArray(e?.Corners) && e.Corners.length === 12).map((e) => ({
+    legacy: !!e.LegacyModel, bone: String(e.BoneName ?? ''), default: !!e.DefaultLocation,
+    corners: [0, 3, 6, 9].map((i) => e.Corners.slice(i, i + 3).map(Number)),
+  }))
+  return { stickerSlots, keychainAnchors, keys: Object.keys(kv), kv }
+}
+/** What the test run needs to check: each gun's meshes, draw calls and their textures, and what was found for stickers. */
+const gunDiagnostics = {}
 for (const { def, kits } of guns) {
   const info = modelInfo(def.model_player)
   const meshes = meshDrawCalls(info)
@@ -675,14 +691,7 @@ for (const { def, kits } of guns) {
     }
   }
   const markup = gunMarkup(info)
-  const acc = accroches.get(def.model_player) ?? {}
-  const liste = listeAccroches(acc.meshes ?? []).concat(listeAccroches(acc.model ?? {}))
-  const pointST = liste.find((a) => /^stat_?tra(c)?k$/i.test(a.nom)) ?? liste.find((a) => /stat_?tra(c)?k/i.test(a.nom)) ?? null
-  const pointLegacy = liste.find((a) => /^stat_?tra(c)?k_legacy$/i.test(a.nom)) ?? null
-  const stattrak = pointST ? { nom: pointST.nom, os: pointST.os, ...versModele(pointST, acc.skeleton) } : null
-  // L'ancien modèle de l'arme (skins « legacy ») a son propre point.
-  if (stattrak && pointLegacy) stattrak.legacy = versModele(pointLegacy, acc.skeleton)
-  stattrakDiag[def.name] = { model: def.model_player, erreur: acc.erreur ?? null, accroches: liste.map((a) => a.nom), stattrak, brut: pointST?.brut ?? null }
+  const stattrak = pointStatTrak(def)
   const displayName = tr(def.item_name)
   const type = tr(def.item_type_name) || 'Rifle'
   index.items[def.name] = { displayName, type, glb: true, meshes: Object.keys(meshes), defindex: def.index }
@@ -792,11 +801,12 @@ function gloveKit(kit) {
 }
 index.cz = { faits: [...faitsApres].sort() }
 for (const [cle, l] of Object.entries(econ)) index[cle] = l.map((e) => ({ ...e, icon: tex(e.icon) ?? '' })).filter((e) => e.icon)
-if (guns.length) {
+if (guns.length || knives.length) {
   // Diagnostic StatTrak : à envoyer pour l'étape B (il est aussi dans le rapport léger).
   written.push(writeJson('stattrak-diagnostic.json', { fichiers: stattrakFichiers, modeles: stattrakModeles, module: stattrakModeles.map((m) => { try { return { m, meshes: meshDrawCalls(modelInfo(m)) } } catch (e) { return { m, erreur: String(e) } } }), armes: stattrakDiag }))
   const trouves = Object.values(stattrakDiag).filter((d) => d.stattrak).length
-  console.log(`StatTrak : ${stattrakFichiers.length} fichiers, ${stattrakModeles.length} modeles 3D, points trouves sur ${trouves}/${guns.length} armes`)
+  const couteauxTrouves = Object.values(stattrakDiag).filter((d) => d.stattrak && d.couteau).length
+  console.log(`StatTrak : ${stattrakFichiers.length} fichiers, ${stattrakModeles.length} modeles 3D, points trouves sur ${trouves - couteauxTrouves}/${guns.length} armes et ${couteauxTrouves}/${knives.length} couteaux`)
 }
 written.push(writeJson('index.json', index))
 written.push(writeJson('texture_average.json', Object.fromEntries([...averaged].sort().filter((t) => textureAverages[t]).map((t) => [t, textureAverages[t]]))))

@@ -30,6 +30,10 @@ const ST = {
   rugosite: ST_DOSSIER + 'materials/stattrak_module_rough_tga_9f02384d.png',
   ao: ST_DOSSIER + 'materials/stattrak_module_ao_tga_abf699bb.png',
   chiffres: ST_DOSSIER + 'materials/stattrak_digit_atlas_psd_bf07cc9c.png',
+  // Couteaux : un module à part, rien que des chiffres gravés dans la lame (cases vides devant le nombre).
+  modeleCouteau: ST_DOSSIER + 'stattrak_module_knife.glb',
+  chiffresCouteau: ST_DOSSIER + 'materials/stattrak_digit_atlas_knife_color_psd_966841ca.png',
+  reliefCouteau: ST_DOSSIER + 'materials/stattrak_digit_atlas_knife_normal_psd_d84e91d2.png',
 }
 
 /** The weapon the attachments go on: the viewer's item and its model (its own space: inches, Z up). */
@@ -120,9 +124,14 @@ export class WeaponAttachments {
     if (this.st) { this.st.holder.removeFromParent(); this.st = null }
     const kills = stattrakVoulu
     const { item, weaponRoot: root } = this.target()
-    const point = (item as { stattrak?: { pos: number[]; rot: number[] } } | null)?.stattrak
+    const point = (item as { stattrak?: { pos: number[]; rot: number[]; couteau?: boolean } } | null)?.stattrak
     if (kills == null || !root || !point || !item?.drawCalls) return
-    const [gltf, couleur, rugosite, ao, chiffres] = await Promise.all([
+    const couteau = !!point.couteau
+    const [gltf, couleur, rugosite, ao, chiffres] = await Promise.all(couteau ? [
+      this.loader.gltf.loadAsync(this.loader.textures.url(GAME_ROOT + ST.modeleCouteau)),
+      Promise.resolve(null), this.texture(GAME_ROOT + ST.reliefCouteau, false).catch(() => null),
+      Promise.resolve(null), this.texture(GAME_ROOT + ST.chiffresCouteau, true),
+    ] : [
       this.loader.gltf.loadAsync(this.loader.textures.url(GAME_ROOT + ST.modele)),
       this.texture(GAME_ROOT + ST.couleur, true), this.texture(GAME_ROOT + ST.rugosite, false),
       this.texture(GAME_ROOT + ST.ao, false), this.texture(GAME_ROOT + ST.chiffres, true),
@@ -132,7 +141,10 @@ export class WeaponAttachments {
     root.traverse((o) => { if (!body && o instanceof THREE.Mesh && o.visible) body = o })
     if (!body) return
     const corps = new THREE.MeshStandardMaterial({ map: couleur as THREE.Texture, roughnessMap: rugosite as THREE.Texture, aoMap: ao as THREE.Texture, metalness: 0.6, roughness: 1 })
-    const ecran = new THREE.MeshBasicMaterial({ map: chiffres as THREE.Texture, toneMapped: false })
+    const ecran = couteau
+      // Chiffres gravés : métal plus sombre, avec leur relief, juste au-dessus de la lame.
+      ? new THREE.MeshStandardMaterial({ map: chiffres as THREE.Texture, normalMap: (rugosite as THREE.Texture | null) ?? null, color: 0x5c5c5c, metalness: 0.85, roughness: 0.45, side: THREE.DoubleSide, transparent: true, alphaTest: 0.25, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+      : new THREE.MeshBasicMaterial({ map: chiffres as THREE.Texture, toneMapped: false })
     const scene = (gltf as { scene: THREE.Object3D }).scene
     // L'écran : 6 cases, chacune marquée dans ses UV par son numéro (partie entière de u, 1 à 6) ; on y met la case
     // du chiffre voulu dans l'image (colonne 1 + chiffre ; colonne 0 = le « 0 » éteint des zéros devant).

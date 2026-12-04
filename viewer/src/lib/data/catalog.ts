@@ -258,7 +258,7 @@ function buildItem(item: ItemData, kit: KitData, seed = 1, only?: DrawCall): Ite
     rollPlan: rollPlan(kit), patternScale: num(p.g_flPatternTexCoordScale, 1),
     stickerMask: tex(body?.stickerMask), stickerSlots: item.stickerSlots.filter((s) => s.mesh === meshName || !s.mesh),
     keychainAnchors: item.keychainAnchors.filter((a) => a.legacy === (meshName === 'body_legacy')),
-    stattrak: item.stattrak ? (meshName === 'body_legacy' ? item.stattrak.legacy ?? item.stattrak : item.stattrak) : undefined,
+    stattrak: item.stattrak ? { ...(meshName === 'body_legacy' ? item.stattrak.legacy ?? item.stattrak : item.stattrak), couteau: item.type === 'Knife' } : undefined,
     pp: undefined as PaintParams | undefined,
   }
   const v4 = (k: string, d: number) => vec(p[k], [d, d, d, d]).slice(0, 4) as Vec4
