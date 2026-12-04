@@ -153,7 +153,7 @@ if (CATS) {
   if (!demande('agents') && !dejaFaits.has('agents')) agents = []
 }
 const faitsApres = new Set(dejaFaits)
-if (!args['guns-only'] && !only) for (const c of ['armes', 'couteaux', 'gants', 'agents', 'bibliotheque']) if (!ARME && demande(c)) faitsApres.add(c)
+if (!args['guns-only'] && !only) for (const c of ['armes', 'couteaux', 'gants', 'agents', 'bibliotheque', 'charms']) if (!ARME && demande(c)) faitsApres.add(c)
 if (args['guns-only'] && !only) faitsApres.add('armes')
 
 // ── Counter Zone : la bibliothèque des stickers, patchs et porte-clés (leurs images officielles, lues dans le jeu) ──
@@ -237,6 +237,14 @@ const models = [...new Set([...knives.map((k) => k.def.model_player), ...guns.ma
 const stattrakFichiers = guns.length || knives.length ? [...FILES].filter((f) => /stat_?tra(c)?k/i.test(f)).sort().slice(0, 400) : []
 const stattrakModeles = stattrakFichiers.filter((f) => /\.vmdl_c$/.test(f)).map((f) => f.replace(/_c$/, ''))
 for (const m of stattrakModeles) if (!models.includes(m)) models.push(m)
+// Counter Zone : les charms (porte-clés) en 3D. items_game : keychain_definitions.*.pedestal_display_model (le modèle),
+// ses matériaux sont extraits avec ceux des autres modèles. Avec le choix « charms » (ou TOUT), et gardés ensuite.
+const FAIRE_CHARMS = !args['guns-only'] && !only && !ARME && (demande('charms') || dejaFaits.has('charms'))
+const charmDefs = FAIRE_CHARMS ? Object.entries(IG.keychain_definitions ?? {})
+  .filter(([, k]) => k && typeof k === 'object' && k.pedestal_display_model && FILES.has(k.pedestal_display_model + '_c'))
+  .map(([id, k]) => ({ id: Number(id), k })) : []
+for (const c of charmDefs) if (!models.includes(c.k.pedestal_display_model)) models.push(c.k.pedestal_display_model)
+if (FAIRE_CHARMS) console.log(`charms : ${charmDefs.length} modeles 3D`)
 {
   const bad = new Map()
   const r = extract([
@@ -892,7 +900,36 @@ if (firstGlove) written.push(writeJson('firstperson/arms.json', firstGlove))
 for (const [file, empty] of Object.entries({
   'stickers.json': { scratches: '', stickers: [] }, 'charms.json': { charms: [] }, 'pins.json': { pins: [], models: {} },
   'patches.json': { patches: [], card: { color: '', normal: '' } }, 'pets.json': { pets: [], models: {} }, 'pets/anim_index.json': { skeletons: {}, clips: [] },
-})) if (!(file === 'stickers.json' && stickerMats.size)) written.push(writeJson(file, empty))
+})) {
+  if (file === 'stickers.json' && stickerMats.size) continue
+  // (charms.json : fabriqué plus bas avec le choix « charms » ; sinon on garde celui d'avant s'il existe)
+  if (file === 'charms.json' && (charmDefs.length || existsSync(path.join(VIEWER_DATA, file)))) continue
+  written.push(writeJson(file, empty))
+}
+
+// Counter Zone : charms.json au format de la visionneuse (CharmDef) : chaque charm, son modèle et le matériau de chaque
+// morceau (« <maillage>#<n° d'appel> » → shader, valeurs du vmat en texte, textures depuis la racine des fichiers 3D).
+if (charmDefs.length) {
+  const charms = []
+  for (const { id, k } of charmDefs) {
+    let info
+    try { info = modelInfo(k.pedestal_display_model) } catch { continue }
+    const mats = {}
+    for (const me of info.meshes) me.drawCalls.forEach((c, i) => {
+      const m = materials.get(strip(c.material)); if (!m) return
+      const params = {}
+      for (const [n, v] of Object.entries({ ...(m.intAttributes ?? {}), ...(m.ints ?? {}), ...(m.floats ?? {}) })) params[n] = String(v)
+      for (const [n, v] of Object.entries(m.vectors ?? {})) params[n] = `[${v.join(' ')}]`
+      const textures = {}
+      for (const [n, t] of Object.entries(m.textures ?? {})) { const f = tex(t); if (f) textures[n] = 'extracted/game/' + f }
+      mats[`${me.name}#${i}`] = { vmat: strip(c.material), shader: m.shader, params, textures }
+    })
+    if (!Object.keys(mats).length) continue
+    charms.push({ id: k.name, name: tr(k.loc_name) || k.name, rarity: k.item_rarity ?? null, index: id, model: 'extracted/game/' + glbPath(k.pedestal_display_model), materials: mats })
+  }
+  written.push(writeJson('charms.json', { charms }))
+  console.log(`charms 3D : ${charms.length} sur ${charmDefs.length}`)
+}
 
 // Counter Zone : stickers.json (la liste) et stickers/<id>.json (le matériau de chacun), au format de la visionneuse.
 if (stickerMats.size) {

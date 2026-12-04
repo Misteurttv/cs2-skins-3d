@@ -73,14 +73,15 @@ else {
   if (-not $Choix) {
     Write-Host ''
     Write-Host '  Que veux-tu fabriquer ? (ce qui est deja fait n est pas refait)' -ForegroundColor Cyan
-    Write-Host '    1  TOUT d un coup (armes, couteaux, gants, agents, stickers, patchs, porte-cles)'
+    Write-Host '    1  TOUT d un coup (armes, couteaux, gants, agents, stickers, patchs, porte-cles, charms 3D)'
     Write-Host '    2  Toutes les armes'
     Write-Host '    3  Les couteaux'
     Write-Host '    4  Les gants'
     Write-Host '    5  Les agents'
     Write-Host '    6  Stickers, patchs et porte-cles (leurs images)'
     Write-Host '    7  Une seule arme (tu tapes son nom, ex. USP)'
-    do { $Choix = (Read-Host '  Ton choix (1 a 7)').Trim() } while ($Choix -notmatch '^[1-7]$')
+    Write-Host '    8  Les charms en 3D (porte-cles a accrocher sur les armes)'
+    do { $Choix = (Read-Host '  Ton choix (1 a 8)').Trim() } while ($Choix -notmatch '^[1-8]$')
   }
   switch ($Choix) {
     '1' { $nomChoix = 'TOUT' }
@@ -89,6 +90,7 @@ else {
     '4' { $argsBuild = @('--categories', 'gants'); $nomChoix = 'les gants' }
     '5' { $argsBuild = @('--categories', 'agents'); $nomChoix = 'les agents' }
     '6' { $argsBuild = @('--categories', 'bibliotheque'); $nomChoix = 'stickers, patchs et porte-cles' }
+    '8' { $argsBuild = @('--categories', 'charms'); $nomChoix = 'les charms en 3D' }
     '7' {
       do { $a = (Read-Host '  Nom de l arme (ex. USP, AK-47, M4A4, AWP)').Trim() } while (-not $a)
       $argsBuild = @('--arme', $a); $nomChoix = "l arme : $a"
