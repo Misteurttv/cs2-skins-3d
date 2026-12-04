@@ -67,13 +67,14 @@ Write-Host ''
 Write-Host '  CS2 SKINS 3D - Fabrication des skins en 3D' -ForegroundColor Cyan
 # Le menu : quoi fabriquer (ce qui est déjà fait n'est jamais refait, et reste sur le site).
 $argsBuild = @()
+$argsMaps = @()
 $nomChoix = ''
 if ($Test) { Write-Host "  Mode TEST : $NomArme seulement" -ForegroundColor Cyan }
 else {
   if (-not $Choix) {
     Write-Host ''
     Write-Host '  Que veux-tu fabriquer ? (ce qui est deja fait n est pas refait)' -ForegroundColor Cyan
-    Write-Host '    1  TOUT d un coup (armes, couteaux, gants, agents, stickers, patchs, porte-cles, charms 3D)'
+    Write-Host '    1  TOUT d un coup (armes, couteaux, gants, agents, stickers, patchs, porte-cles, charms 3D, maps 3D)'
     Write-Host '    2  Toutes les armes'
     Write-Host '    3  Les couteaux'
     Write-Host '    4  Les gants'
@@ -81,7 +82,8 @@ else {
     Write-Host '    6  Stickers, patchs et porte-cles (leurs images)'
     Write-Host '    7  Une seule arme (tu tapes son nom, ex. USP)'
     Write-Host '    8  Les charms en 3D (porte-cles a accrocher sur les armes)'
-    do { $Choix = (Read-Host '  Ton choix (1 a 8)').Trim() } while ($Choix -notmatch '^[1-8]$')
+    Write-Host '    9  Les maps en 3D (Mirage, Inferno, Dust 2... allegees pour le site)'
+    do { $Choix = (Read-Host '  Ton choix (1 a 9)').Trim() } while ($Choix -notmatch '^[1-9]$')
   }
   switch ($Choix) {
     '1' { $nomChoix = 'TOUT' }
@@ -91,6 +93,10 @@ else {
     '5' { $argsBuild = @('--categories', 'agents'); $nomChoix = 'les agents' }
     '6' { $argsBuild = @('--categories', 'bibliotheque'); $nomChoix = 'stickers, patchs et porte-cles' }
     '8' { $argsBuild = @('--categories', 'charms'); $nomChoix = 'les charms en 3D' }
+    '9' {
+      $m = (Read-Host '  Toutes les maps : appuie sur Entree. Une seule : tape son nom (ex. mirage)').Trim()
+      if ($m) { $argsMaps = @('--map', $m); $nomChoix = "la map : $m" } else { $nomChoix = 'toutes les maps en 3D' }
+    }
     '7' {
       do { $a = (Read-Host '  Nom de l arme (ex. USP, AK-47, M4A4, AWP)').Trim() } while (-not $a)
       $argsBuild = @('--arme', $a); $nomChoix = "l arme : $a"
@@ -103,7 +109,7 @@ else {
 Etape 1 'Verifications'
 if (-not [Environment]::Is64BitOperatingSystem) { Stop-Erreur 'il faut un Windows 64 bits' }
 $libre = [math]::Round((Get-PSDrive C).Free / 1GB)
-$besoin = 30; if ($Test) { $besoin = 8 }
+$besoin = 30; if ($Test) { $besoin = 8 } elseif ($Choix -eq '9') { $besoin = 15 }
 if ($libre -lt $besoin) { Stop-Erreur "il n'y a que $libre Go de libre sur le disque C: (il en faut au moins $besoin)" }
 Ok "$libre Go libres sur C:"
 if (Get-Process -Name cs2 -ErrorAction SilentlyContinue) { Stop-Erreur 'CS2 est ouvert : ferme le jeu puis relance' }
@@ -225,6 +231,9 @@ foreach ($s in 'csgo_customweapon', 'csgo_customglove') {
 Lancer $node @('pipeline\convert-shaders.mjs')
 Ok 'shaders convertis'
 
+$avecMaps = (-not $Test) -and ($Choix -eq '1' -or $Choix -eq '9')
+$seulementMaps = (-not $Test) -and $Choix -eq '9'
+if (-not $seulementMaps) {
 Etape 6 'Fabrication des skins en 3D (le plus long : laisse tourner, le pourcentage s affiche)'
 $debut = Get-Date
 $env:CZ_DEBUT = [string][DateTimeOffset]::Now.ToUnixTimeMilliseconds()
@@ -241,6 +250,27 @@ Ok "skins fabriques en $([math]::Round(((Get-Date) - $debut).TotalMinutes, 1)) m
 Etape 7 'Compression des textures en WebP'
 Lancer $node @('pipeline\compress.mjs')
 Ok 'textures compressees'
+} else { $env:CZ_DEBUT = [string][DateTimeOffset]::Now.ToUnixTimeMilliseconds() }
+
+if ($avecMaps) {
+  Etape '7b' 'Maps en 3D (chaque map est exportee puis allegee : quelques minutes par map)'
+  # Les outils d'allègement 3D (glTF Transform et meshoptimizer, depuis npm), installés une seule fois dans pipeline\node_modules.
+  $pip = Join-Path $Projet 'pipeline'
+  $marque = Join-Path $pip 'node_modules\.cz-installe'
+  $lock = Join-Path $pip 'package-lock.json'
+  if (-not (Test-Path $marque) -or ((Get-Item $lock).LastWriteTime -gt (Get-Item $marque).LastWriteTime)) {
+    Write-Host '  Installation des outils 3D (une seule fois)...' -ForegroundColor DarkYellow
+    Push-Location $pip
+    & $node (Join-Path $Outils 'node\node_modules\npm\bin\npm-cli.js') ci --no-audit --no-fund --loglevel=error
+    $code = $LASTEXITCODE
+    Pop-Location
+    if ($code -ne 0) { Stop-Erreur 'les outils 3D n ont pas pu etre installes (verifie internet et relance)' }
+    Set-Content -Path $marque -Value (Get-Date -Format o)
+  }
+  $debutMaps = Get-Date
+  Lancer $node (@('--max-old-space-size=8192', 'pipeline\build-maps-3d.mjs') + $argsMaps)
+  Ok "maps faites en $([math]::Round(((Get-Date) - $debutMaps).TotalMinutes, 1)) min"
+}
 
 Etape 8 'Preparation de ce qu il faut envoyer'
 $nomZip = 'rapport.zip'; if ($Test) { $nomZip = "test-$($NomArme.ToLower() -replace '[^a-z0-9]', '').zip" }
@@ -269,6 +299,7 @@ Write-Host "  1) Rapport de controle : $zipFinal" -ForegroundColor Green
 if (-not $Test) {
   $go = [math]::Round(((Get-ChildItem -Path $pourSite -Recurse -File | Measure-Object -Property Length -Sum).Sum) / 1GB, 2)
   Write-Host "  2) Tous les fichiers 3D : $pourSite\modeles-3d ($go Go)" -ForegroundColor Green
+  if (Test-Path (Join-Path $pourSite 'modeles-3d\maps')) { Write-Host "     (les maps 3D sont dans $pourSite\modeles-3d\maps)" -ForegroundColor Green }
   $nouv = Join-Path $Envoi 'nouveautes-seulement'
   if (Test-Path $nouv) {
     $gn = [math]::Round(((Get-ChildItem -Path $nouv -Recurse -File | Measure-Object -Property Length -Sum).Sum) / 1GB, 2)

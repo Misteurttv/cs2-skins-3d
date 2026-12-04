@@ -1,0 +1,12 @@
+{
+  "name": "cs2-skins-3d-pipeline",
+  "private": true,
+  "type": "module",
+  "description": "Counter Zone : outils pour les maps 3D (allègement glTF). Installé tout seul par LANCER.bat.",
+  "dependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
+    "meshoptimizer": "1.3.0"
+  }
+}

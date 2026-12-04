@@ -11,6 +11,7 @@
 //   shader-dump list  --vpk <vpk> --out <file>    every game path in the VPK
 //   shader-dump index --vpk <vpk> --out <file>    the same with each file's CRC32 and length (tab separated)
 //   shader-dump extract …                         see Extract.cs
+//   shader-dump map --vpk <game/csgo/maps/de_x.vpk> --out <dir>   a map's world (geometry + base textures) as glTF
 
 using System.Text;
 using System.Text.Json;
@@ -56,6 +57,14 @@ static class Program
             {
                 var e = ParseArgs(args[1..], ["vpk", "jobs", "report"]);
                 Extract.Run(Inside(SourceRoot, e["vpk"], "--vpk"), e["jobs"], e["report"], p => Inside(OutputRoot, p, "output"));
+                return 0;
+            }
+            if (args.Length > 0 && args[0] == "map")
+            {
+                // Counter Zone : une map en 3D. Le paquet de la map (maps/de_x.vpk) est ouvert avec son nom : la
+                // bibliothèque trouve alors gameinfo.gi à côté et lit aussi pak01 (les props et les textures communes).
+                var m = ParseArgs(args[1..], ["vpk", "out"]);
+                Carte.Exporter(Inside(SourceRoot, m["vpk"], "--vpk"), Inside(OutputRoot, m["out"], "--out"));
                 return 0;
             }
             var opts = ParseArgs(args, ["vpk", "shader", "out"]);

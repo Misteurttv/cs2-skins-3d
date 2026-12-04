@@ -27,7 +27,41 @@ const WEB = path.join(EXTRACTED, 'web')
 const VIEWER = path.join(WEB, 'extracted', 'viewer')
 const GAME = path.join(WEB, 'extracted', 'game')
 const SORTIE = path.resolve(args.sortie ?? 'C:/CounterZone-3D/a-envoyer/dossier')
+// Counter Zone : les maps 3D (build-maps-3d.mjs), rangées à part : <site>/modeles-3d/maps/<map>.glb + maps-3d.json.
+const MAPS = path.join(WEB, 'extracted', 'maps')
+const AVEC_MAPS = existsSync(path.join(MAPS, 'maps-3d.json'))
+/** Copie les maps dans le dossier pour le site (et dans les nouveautés si elles ont été faites pendant ce lancement). */
+function maps(site, nouv) {
+  if (!AVEC_MAPS) return
+  const debut = Number(process.env.CZ_DEBUT || 0)
+  let n = 0, t = 0
+  for (const f of readdirSync(MAPS).filter((x) => /\.(glb|json)$/.test(x))) {
+    const de = path.join(MAPS, f), st = statSync(de)
+    for (const racine of [site, nouv && debut && st.mtimeMs >= debut - 2000 ? nouv : null].filter(Boolean)) {
+      const vers = path.join(racine, 'modeles-3d', 'maps', f)
+      mkdirSync(path.dirname(vers), { recursive: true })
+      try { linkSync(de, vers) } catch { cpSync(de, vers) }
+    }
+    n++; t += st.size
+  }
+  writeFileSync(path.join(site, 'modeles-3d', 'maps', 'LISEZ-MOI.txt'), 'Maps de CS2 en 3D (propriété de Valve), fabriquées depuis le jeu installé et allégées pour le site.\r\n' +
+    'À usage personnel : ne pas les redistribuer. Elles restent privées sur le site (comme le Studio).\r\n')
+  console.log(`Maps 3D pour le site : ${n - 1} map(s), ${(t / 1048576).toFixed(1)} Mo dans ${path.join(site, 'modeles-3d', 'maps')}`)
+}
 if (!existsSync(path.join(VIEWER, 'index.json'))) {
+  if (AVEC_MAPS) {
+    // Seulement des maps (choix 9 sans skins déjà faits) : le dossier pour le site et un petit rapport.
+    const SORTIE0 = path.resolve(args.sortie ?? 'C:/CounterZone-3D/a-envoyer/dossier')
+    rmSync(SORTIE0, { recursive: true, force: true })
+    mkdirSync(path.join(SORTIE0, 'rapport'), { recursive: true })
+    cpSync(path.join(MAPS, 'maps-3d.json'), path.join(SORTIE0, 'rapport', 'maps-3d.json'))
+    if (args.site) {
+      const SITE0 = path.resolve(String(args.site)), NOUV0 = args.nouveautes ? path.resolve(String(args.nouveautes)) : null
+      rmSync(SITE0, { recursive: true, force: true }); if (NOUV0) rmSync(NOUV0, { recursive: true, force: true })
+      maps(SITE0, NOUV0)
+    }
+    process.exit(0)
+  }
   console.error(`Rien à envoyer : ${path.join(VIEWER, 'index.json')} n'existe pas (la fabrication n'a pas marché).`)
   process.exit(1)
 }
@@ -128,6 +162,7 @@ for (const [item, c] of Object.entries(controle).sort()) {
 console.log(`  => ${Object.keys(controle).length} objets, ${nbSkins} skins, ${nbPb} probleme(s)${nbPb ? ' : détail dans rapport/controle.json' : ''}`)
 console.log('')
 
+if (AVEC_MAPS) copier(path.join(MAPS, 'maps-3d.json'), path.join(SORTIE, 'rapport', 'maps-3d.json'))
 console.log(`Rapport : ${fichiers} fichiers, ${(octets / 1048576).toFixed(1)} Mo dans ${SORTIE}`)
 
 // 4. Le dossier pour le site : tout, sans les .png qui ont leur .webp.
@@ -163,6 +198,7 @@ if (args.site) {
   writeFileSync(path.join(ARMES, 'LISEZ-MOI.txt'), 'Fichiers 3D des armes de CS2 (propriété de Valve), fabriqués depuis le jeu installé.\r\n' +
     'À usage personnel : ne pas les redistribuer.\r\n' +
     `Fabriqué le ${new Date().toLocaleString('fr-FR')} : ${n} fichiers.\r\n`)
+  maps(SITE, NOUV)
   if (NOUV) console.log(`Nouveautes seulement : ${nNouv} fichiers, ${(tNouv / 1073741824).toFixed(2)} Go dans ${NOUV}`)
   console.log(`Pour le site : ${n} fichiers, ${(taille / 1073741824).toFixed(2)} Go dans ${ARMES}${lies ? ` (${lies} liés, sans place en plus)` : ''}`)
 }

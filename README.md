@@ -15,10 +15,14 @@ Aucun compte, aucun mot de passe, aucune clé. Le jeu est seulement **lu**, jama
 1. Télécharge le projet (**Code → Download ZIP**) et extrais-le dans `C:\CounterZone-3D\logiciel`.
 2. Ferme CS2.
 3. Double-clique sur `LANCER.bat` : un **menu** te demande quoi fabriquer :
-   1. **tout d'un coup** (armes, couteaux, gants, agents, stickers, patchs, porte-clés, charms en 3D) ;
+   1. **tout d'un coup** (armes, couteaux, gants, agents, stickers, patchs, porte-clés, charms en 3D, maps en 3D) ;
    2. toutes les armes ; 3. les couteaux ; 4. les gants ; 5. les agents ; 6. stickers, patchs et porte-clés ;
    7. **une seule arme** : tu tapes son nom (ex. `USP`, `AK-47`, `M4` fait la M4A4 et la M4A1-S) ;
-   8. **les charms en 3D** (les porte-clés à accrocher sur les armes, avec leur motif).
+   8. **les charms en 3D** (les porte-clés à accrocher sur les armes, avec leur motif) ;
+   9. **les maps en 3D** (Mirage, Inferno, Dust 2…) : toutes, ou une seule si tu tapes son nom (ex. `mirage`). Chaque map est
+      allégée pour un site web : sans le ciel, les murs invisibles, la végétation et les petits objets, formes simplifiées,
+      seulement la couleur des textures (WebP 512 px), le tout compressé (meshopt). Résultat dans
+      `a-envoyer\pour-le-site\modeles-3d\maps\` (un fichier `.glb` par map et la liste `maps-3d.json`).
 4. Pendant le travail, le **pourcentage** et le temps restant s'affichent (ex. `[ 42 %] textures : 630/1500 (encore ~12 min)`).
 5. À la fin, la fenêtre affiche un **contrôle automatique** et ouvre le dossier des résultats.
 
