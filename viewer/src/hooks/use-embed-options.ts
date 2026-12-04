@@ -19,6 +19,15 @@ export function useEmbedOptions(state: ViewerStateApi, { setLighting, setViewmod
     if (o.float !== undefined) patch.float = o.float.toFixed(4)
     if (o.seed !== undefined) patch.seed = o.seed
     if (o.stickers !== undefined) patch.st = o.stickers || null
+    if (o.charm !== undefined) {
+      const [id, motif, along, hauteur] = String(o.charm || '').split('~')
+      const n = (v: string | undefined) => (Number.isFinite(Number(v)) && Number(v) ? Number(v) : null)
+      patch.charm = id || null
+      patch.cseed = id ? n(motif) : null
+      patch.cx = id ? n(along) : null
+      patch.cz = id ? n(hauteur) : null
+      patch.cpx = null; patch.cpy = null; patch.cpz = null
+    }
     if (o.view !== undefined) patch.fp = o.view === 'fpv' ? 1 : null
     if (o.loadout_gloves !== undefined) patch.fpg = o.loadout_gloves || null
     if (o.loadout_agent !== undefined) patch.fpa = o.loadout_agent || null

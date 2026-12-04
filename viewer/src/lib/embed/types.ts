@@ -15,6 +15,8 @@ export type EmbedTarget =
   | { pet: string }
 
 export interface EmbedOptions {
+  /** Counter Zone : le charm accroché à l'arme, « id~motif~le long~hauteur » (vide = aucun). */
+  charm?: string
   float?: number
   seed?: number
   view?: 'orbit' | 'fpv'
