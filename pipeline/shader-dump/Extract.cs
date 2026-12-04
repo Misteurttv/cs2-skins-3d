@@ -8,6 +8,7 @@
 //   kv        any KV3 resource (vcompmat, …) → JSON
 //   model     vmdl → GLB (geometry and skin only) and <out>.json (skeleton, meshes, draw calls, mesh groups)
 //   modeldata vmdl → JSON: the model's data block as KV3 (its constraints, attachments, …)
+//   attachments vmdl → JSON: its skeleton and every "attach…" block of its meshes (where the StatTrak module goes, …)
 //   clip      vnmclip → JSON (skeleton, bones, parents, frames of local position / rotation)
 //   skeleton  vnmskel → JSON (bones, parents, local bind position / rotation)
 //   entities  vents (a map's entity lump) → text: every entity's key values, as VRF dumps them
@@ -68,6 +69,7 @@ static class Extract
                     "kv" => WriteJson(outPath, Kv(((BinaryKV3)resource.DataBlock!).Data)),
                     "model" => Model(resource, loader, outPath),
                     "modeldata" => WriteJson(outPath, Kv(((Model)resource.DataBlock!).Data)),
+                    "attachments" => WriteJson(outPath, Attachments(resource, loader)),
                     "clip" => WriteJson(outPath, Clip(resource, loader)),
                     "skeleton" => WriteJson(outPath, SkeletonJson(Skeleton.FromSkeletonData(((BinaryKV3)resource.DataBlock!).Data))),
                     "entities" => WriteText(outPath, ((EntityLump)resource.DataBlock!).ToEntityDumpString()),
@@ -223,6 +225,31 @@ static class Extract
         info["meshes"] = meshes;
         File.WriteAllText(outPath, info.ToJsonString(Indented));
         return glb;
+    }
+
+    /// <summary>Counter Zone : les points d'accroche d'un modèle (ceux de ses maillages), avec son squelette.</summary>
+    static JsonObject Attachments(Resource resource, IFileLoader loader)
+    {
+        var model = (Model)resource.DataBlock!;
+        var meshes = new JsonArray();
+        void Add(Mesh mesh, string name)
+        {
+            var o = new JsonObject { ["name"] = name };
+            foreach (var (key, child) in mesh.Data)
+                if (key.Contains("attach", StringComparison.OrdinalIgnoreCase)) o[key] = Kv(child);
+            meshes.Add(o);
+        }
+        foreach (var (mesh, _, name, _) in model.GetEmbeddedMeshesAndLoD()) Add(mesh, name);
+        foreach (var (_, name, _) in model.GetReferenceMeshNamesAndLoD())
+        {
+            var meshResource = loader.LoadFileCompiled(name);
+            if (meshResource?.DataBlock is Mesh mesh) Add(mesh, name);
+            meshResource?.Dispose();
+        }
+        var top = new JsonObject();
+        foreach (var (key, child) in model.Data)
+            if (key.Contains("attach", StringComparison.OrdinalIgnoreCase)) top[key] = Kv(child);
+        return new JsonObject { ["name"] = model.Name, ["skeleton"] = SkeletonJson(model.Skeleton), ["model"] = top, ["meshes"] = meshes };
     }
 
     static JsonObject MeshInfo(Mesh mesh, int index, string name, long lod)

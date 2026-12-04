@@ -79,14 +79,18 @@ function diffIndex(a, b) {
 
 // ── The job cache ───────────────────────────────────────────────────────────────────────────────────────────────────
 const cacheFile = path.join(WORK, 'cache', 'extract.json')
-let cache = null, cacheDirty = false
+let cache = null, cacheDirty = false, migration = false
 const redone = []
 let toolHash = null
-/** The tool's binaries (shader-dump, ValveResourceFormat): a new build of either redoes every job. */
+/**
+ * The binaries that decode the game files (ValveResourceFormat, ValvePak): a new version of either redoes every job.
+ * Counter Zone : shader-dump.dll n'en fait plus partie, pour qu'ajouter une sorte de travail à l'outil (les points
+ * d'accroche StatTrak…) ne refasse pas des heures d'extraction déjà faites.
+ */
 function toolStamp() {
   if (toolHash) return toolHash
   const h = createHash('sha1')
-  for (const f of ['shader-dump.dll', 'ValveResourceFormat.dll', 'ValvePak.dll']) {
+  for (const f of ['ValveResourceFormat.dll', 'ValvePak.dll']) {
     const p = path.join(path.dirname(TOOL), f)
     h.update(existsSync(p) ? readFileSync(p) : Buffer.from(f))
   }
@@ -96,6 +100,11 @@ function toolStamp() {
 function loadCache() {
   if (cache) return cache
   cache = existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, 'utf8')) : {}
+  // Counter Zone : passage à la nouvelle empreinte de l'outil. Une seule fois, ce qui est déjà extrait (et toujours sur
+  // le disque) est gardé tel quel au lieu d'être refait.
+  migration = Object.keys(cache).length > 0 && cache.__empreinte !== 2
+  cache.__empreinte = 2
+  if (migration) cacheDirty = true
   return cache
 }
 /** The game path the CRC is looked up under: compiled resources end in _c, raw files don't. */
@@ -163,6 +172,7 @@ export function extract(jobs, workDir, vpk = PAK01) {
       const key = keyOf(j, deps)
       const outOk = prev?.entry && (prev.entry.error || (prev.entry.out && existsSync(prev.entry.out)))
       if (prev && prev.key === key && outOk) { results.set(j.path, prev.entry); continue }
+      if (migration && prev && outOk && !prev.entry.error) { prev.key = key; cacheDirty = true; results.set(j.path, prev.entry); continue }
       todo.push(j)
       redone.push({ kind: j.kind, path: j.path, why: !prev ? 'new' : prev.key !== key ? 'source changed' : 'output missing' })
     }
@@ -170,7 +180,7 @@ export function extract(jobs, workDir, vpk = PAK01) {
   // Counter Zone : le travail est fait par paquets, avec le pourcentage affiché, et chaque paquet fini est gardé
   // tout de suite dans le cache (si le PC s'éteint, la relance reprend là où elle s'était arrêtée).
   const deja = jobs.length - todo.length
-  const nomTravail = { model: 'modeles 3D', material: 'materiaux', texture: 'textures', kv: 'reglages', clip: 'animations' }[todo[0]?.kind] ?? 'fichiers'
+  const nomTravail = { model: 'modeles 3D', material: 'materiaux', texture: 'textures', kv: 'reglages', clip: 'animations', attachments: 'points d\'accroche' }[todo[0]?.kind] ?? 'fichiers'
   if (deja) console.log(`  ${nomTravail} : ${deja} deja faits (gardes), ${todo.length} a faire`)
   if (todo.length) {
     mkdirSync(dir, { recursive: true })

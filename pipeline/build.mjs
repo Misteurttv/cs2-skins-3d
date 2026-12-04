@@ -622,23 +622,44 @@ function gunMarkup(info) {
 }
 /** What the test run needs to check: each gun's meshes, draw calls and their textures, and what was found for stickers. */
 const gunDiagnostics = {}
-// Counter Zone : StatTrak, étape A. Les données de chaque modèle d'arme (points d'accroche…), et tout ce qui y parle de StatTrak.
-const donneesModeles = new Map()
+// Counter Zone : StatTrak. Les points d'accroche de chaque modèle d'arme (rangés dans ses maillages), et parmi eux
+// celui du module StatTrak, ramené dans l'espace du modèle (celui des points des stickers et porte-clés).
+const accroches = new Map()
 if (guns.length) {
-  const r = extract(guns.map((g) => ({ kind: 'modeldata', path: g.def.model_player, out: workFile(g.def.model_player, '.modeldata.json') })), path.join(WORK, 'jobs-stattrak'))
-  for (const [p, e] of r) if (!e.error) { try { donneesModeles.set(p, readJson(e.out)) } catch { /* illisible */ } }
+  const r = extract(guns.map((g) => ({ kind: 'attachments', path: g.def.model_player, out: workFile(g.def.model_player, '.attachments.json') })), path.join(WORK, 'jobs-stattrak'))
+  for (const [p, e] of r) if (!e.error) { try { accroches.set(p, readJson(e.out)) } catch { /* illisible */ } } else accroches.set(p, { erreur: e.error })
 }
-const stattrakDiag = {}
-const chercheST = (o, chemin = '', l = []) => {
-  if (l.length >= 12 || o == null || typeof o !== 'object') return l
-  for (const [k, v] of Object.entries(o)) {
-    const ici = chemin + '/' + k
-    if (/stat_?tra(c)?k|uid|name_?tag|nametag/i.test(k) || (typeof v === 'string' && /stat_?tra(c)?k|uid|nametag/i.test(v))) l.push({ chemin: ici, valeur: JSON.stringify(Array.isArray(o) ? o : v).slice(0, 1500) })
-    else if (typeof v === 'object') chercheST(v, ici, l)
-    if (l.length >= 12) break
+const qMul = (a, b) => [
+  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+]
+const qRot = (q, v) => { const r = qMul(qMul(q, [...v, 0]), [-q[0], -q[1], -q[2], q[3]]); return [r[0], r[1], r[2]] }
+/** Tous les points d'accroche trouvés : { nom, os, decalage, rotation } (les noms de champs de VRF peuvent varier). */
+function listeAccroches(o, l = []) {
+  if (!o || typeof o !== 'object') return l
+  if (!Array.isArray(o) && typeof o.m_name === 'string' && (o.m_influenceNames || o.m_vInfluenceOffsets)) {
+    l.push({ nom: o.m_name, os: o.m_influenceNames?.[0] ?? null, decalage: o.m_vInfluenceOffsets?.[0] ?? [0, 0, 0], rotation: o.m_vInfluenceRotations?.[0] ?? [0, 0, 0, 1], brut: o })
+    return l
   }
+  for (const v of Object.values(o)) listeAccroches(v, l)
   return l
 }
+/** La position (pouces) et la rotation (quaternion) d'une accroche dans l'espace du modèle. */
+function versModele(a, squelette) {
+  let pos = [0, 0, 0], rot = [0, 0, 0, 1]
+  let i = squelette?.bones?.indexOf(a.os) ?? -1
+  const chaine = []
+  while (i >= 0) { chaine.unshift(i); i = squelette.parents[i] }
+  for (const b of chaine) {
+    pos = qRot(rot, squelette.pos[b]).map((x, k) => x + pos[k])
+    rot = qMul(rot, squelette.rot[b])
+  }
+  const r = a.rotation.length === 4 ? a.rotation : [0, 0, 0, 1]
+  return { pos: qRot(rot, a.decalage).map((x, k) => +(x + pos[k]).toFixed(4)), rot: qMul(rot, r).map((x) => +x.toFixed(6)) }
+}
+const stattrakDiag = {}
 for (const { def, kits } of guns) {
   const info = modelInfo(def.model_player)
   const meshes = meshDrawCalls(info)
@@ -654,13 +675,17 @@ for (const { def, kits } of guns) {
     }
   }
   const markup = gunMarkup(info)
-  stattrakDiag[def.name] = { model: def.model_player, cles: markup.keys, dansCles: chercheST(markup.kv), dansModele: chercheST(donneesModeles.get(def.model_player) ?? {}) }
+  const acc = accroches.get(def.model_player) ?? {}
+  const liste = listeAccroches(acc.meshes ?? []).concat(listeAccroches(acc.model ?? {}))
+  const pointST = liste.find((a) => /stat_?tra(c)?k/i.test(a.nom)) ?? null
+  const stattrak = pointST ? { nom: pointST.nom, os: pointST.os, ...versModele(pointST, acc.skeleton) } : null
+  stattrakDiag[def.name] = { model: def.model_player, erreur: acc.erreur ?? null, accroches: liste.map((a) => a.nom), stattrak, brut: pointST?.brut ?? null }
   const displayName = tr(def.item_name)
   const type = tr(def.item_type_name) || 'Rifle'
   index.items[def.name] = { displayName, type, glb: true, meshes: Object.keys(meshes), defindex: def.index }
   written.push(writeJson(`items/${def.name}.json`, {
     name: def.name, displayName, type, class: def.name, glb: glbPath(def.model_player), meshes,
-    stickerSlots: markup.stickerSlots, keychainAnchors: markup.keychainAnchors,
+    stickerSlots: markup.stickerSlots, keychainAnchors: markup.keychainAnchors, stattrak,
   }))
   gunDiagnostics[def.name] = {
     model: def.model_player, type, meshes: Object.fromEntries(Object.entries(meshes).map(([m, calls]) => [m, calls.map((c) => ({
@@ -766,8 +791,8 @@ index.cz = { faits: [...faitsApres].sort() }
 for (const [cle, l] of Object.entries(econ)) index[cle] = l.map((e) => ({ ...e, icon: tex(e.icon) ?? '' })).filter((e) => e.icon)
 if (guns.length) {
   // Diagnostic StatTrak : à envoyer pour l'étape B (il est aussi dans le rapport léger).
-  written.push(writeJson('stattrak-diagnostic.json', { fichiers: stattrakFichiers, modeles: stattrakModeles, armes: stattrakDiag }))
-  const trouves = Object.values(stattrakDiag).filter((d) => d.dansCles.length || d.dansModele.length).length
+  written.push(writeJson('stattrak-diagnostic.json', { fichiers: stattrakFichiers, modeles: stattrakModeles, module: stattrakModeles.map((m) => { try { return { m, meshes: meshDrawCalls(modelInfo(m)) } } catch (e) { return { m, erreur: String(e) } } }), armes: stattrakDiag }))
+  const trouves = Object.values(stattrakDiag).filter((d) => d.stattrak).length
   console.log(`StatTrak : ${stattrakFichiers.length} fichiers, ${stattrakModeles.length} modeles 3D, points trouves sur ${trouves}/${guns.length} armes`)
 }
 written.push(writeJson('index.json', index))
