@@ -125,6 +125,9 @@ static class Extract
             ["textures"] = Obj(m.TextureParams.Select(p => (p.Key, (JsonNode?)p.Value))),
             ["attributes"] = Obj(m.StringAttributes.Select(p => (p.Key, (JsonNode?)p.Value))),
             ["intAttributes"] = Obj(m.IntAttributes.Select(p => (p.Key, (JsonNode?)p.Value))),
+            // Formules du matériau (m_dynamicParams), déjà traduites en texte par l'outil Valve :
+            // « return lerp(-180,-360,$KeychainSeed); ». Sur les charms, c'est le motif qui change les couleurs.
+            ["dynamic"] = Obj(m.DynamicExpressions.Select(p => (p.Key, (JsonNode?)p.Value))),
         };
     }
 

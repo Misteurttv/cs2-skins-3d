@@ -922,7 +922,8 @@ if (charmDefs.length) {
       for (const [n, v] of Object.entries(m.vectors ?? {})) params[n] = `[${v.join(' ')}]`
       const textures = {}
       for (const [n, t] of Object.entries(m.textures ?? {})) { const f = tex(t); if (f) textures[n] = 'extracted/game/' + f }
-      mats[`${me.name}#${i}`] = { vmat: strip(c.material), shader: m.shader, params, textures }
+      const dynamic = m.dynamic && Object.keys(m.dynamic).length ? m.dynamic : undefined
+      mats[`${me.name}#${i}`] = { vmat: strip(c.material), shader: m.shader, params, textures, ...(dynamic ? { dynamic } : {}) }
     })
     if (!Object.keys(mats).length) continue
     charms.push({ id: k.name, name: tr(k.loc_name) || k.name, rarity: k.item_rarity ?? null, index: id, model: 'extracted/game/' + glbPath(k.pedestal_display_model), materials: mats })

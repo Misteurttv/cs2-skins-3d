@@ -136,6 +136,8 @@ function keyOf(job, deps) {
   const h = createHash('sha1')
   h.update(`${CACHE_VERSION}|${toolStamp()}|${job.kind}|${job.path}|${path.resolve(job.out)}|${crc.get(compiled(job.kind, job.path)) ?? 'missing'}`)
   for (const d of deps) h.update(`|${d}:${crc.get(d) ?? 'missing'}`)
+  // Counter Zone : les matériaux des charms sont refaits une fois pour y ajouter leurs formules de couleur (motif)
+  if (job.kind === 'material' && job.path.includes('/keychains/')) h.update('|formules1')
   return h.digest('hex')
 }
 
