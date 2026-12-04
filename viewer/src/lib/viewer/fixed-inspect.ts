@@ -181,8 +181,8 @@ export class FixedInspect {
     canvas.addEventListener('pointermove', (e) => {
       const f = this.drag
       if (!f?.dragging) return
-      f.yaw = wrapDegrees(f.yaw + (e.clientX - f.last[0]) * 0.4)
-      f.pitch = THREE.MathUtils.clamp(f.pitch + (e.clientY - f.last[1]) * 0.4, -45, 45)
+      f.yaw = wrapDegrees(f.yaw + (e.clientX - f.last[0]) * 0.3)
+      f.pitch = THREE.MathUtils.clamp(f.pitch + (e.clientY - f.last[1]) * 0.3, -45, 45)
       f.last = [e.clientX, e.clientY]
     })
     const release = () => { if (this.drag) this.drag.dragging = false }

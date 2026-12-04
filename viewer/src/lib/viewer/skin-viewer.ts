@@ -177,6 +177,8 @@ export class SkinViewer {
     this.camera = new THREE.PerspectiveCamera(35, 1, 0.01, 1000)
     this.controls = new OrbitControls(this.camera, this.renderer.domElement)
     this.controls.enableDamping = true
+    // Counter Zone : rotation un peu plus douce à la souris (le défaut, 1, tournait un peu vite).
+    this.controls.rotateSpeed = 0.75
     this.map = new MapStage({
       renderer: this.renderer, scene: this.scene, camera: this.camera, container, gltf: this.gltf,
       dataBase: opts.assetBase + VIEWER_DATA, holder: this.holder, studioLights: [this.keyLight, this.rimLight],
