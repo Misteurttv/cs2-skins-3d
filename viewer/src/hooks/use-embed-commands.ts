@@ -96,7 +96,7 @@ export function useEmbedCommands(context: Context): void {
           break
         case 'cs3d:pose':
           // Counter Zone : l'objet tourné en direct (le Studio pilote la rotation).
-          viewer?.setPose(Number(command.yaw) || 0, Number(command.pitch) || 0)
+          viewer?.setPose(Number(command.yaw) || 0, Number(command.pitch) || 0, Number((command as { marge?: number }).marge) || 1)
           break
         case 'cs3d:openShare':
           openShare()

@@ -843,10 +843,16 @@ export class SkinViewer {
   }
 
   /** Counter Zone : la pose voulue par le Studio (degrés), gardée tant qu'aucune autre n'arrive. */
-  private czPose: { yaw: number; pitch: number; rx: number; ry: number } | null = null
-  setPose(yaw: number, pitch: number): void {
-    if (!this.czPose) { this.controls.enabled = false; this.autoRotate = false; this.resetView(); if (this.fixed.active) this.fixed.step(); this.czPose = { yaw: 0, pitch: 0, rx: this.holder.rotation.x, ry: this.holder.rotation.y } }
+  private czPose: { yaw: number; pitch: number; rx: number; ry: number; marge: number } | null = null
+  /**
+   * @param marge la caméra recule de ce facteur (le Studio agrandit d'autant la vue) : l'objet garde sa taille à
+   *   l'écran mais a de la place tout autour, donc il n'est plus coupé quand il tourne.
+   */
+  setPose(yaw: number, pitch: number, marge = 1): void {
+    if (!this.czPose) { this.controls.enabled = false; this.autoRotate = false; this.resetView(); if (this.fixed.active) this.fixed.step(); this.czPose = { yaw: 0, pitch: 0, rx: this.holder.rotation.x, ry: this.holder.rotation.y, marge: 1 } }
     this.czPose.yaw = yaw; this.czPose.pitch = pitch
+    const m = Math.max(1, Math.min(3, Number(marge) || 1))
+    if (this.czPose.marge !== m || this.camera.zoom !== 1 / m) { this.czPose.marge = m; this.camera.zoom = 1 / m; this.camera.updateProjectionMatrix() }
     this.holder.rotation.y = this.czPose.ry + (yaw * Math.PI) / 180
     this.holder.rotation.x = this.czPose.rx + (pitch * Math.PI) / 180
   }
@@ -856,6 +862,8 @@ export class SkinViewer {
     const settle = () => { if (this.fixed.active) this.fixed.step() }
     const pose = this.knifePose
     if (this.isKnife()) this.setKnifePose('vertical')
+    // (le rendu sous un angle garde le cadrage d'origine : sans le recul de la vue en direct)
+    if (this.camera.zoom !== 1) { this.camera.zoom = 1; this.camera.updateProjectionMatrix() }
     this.resetView(); settle()
     const rx = this.holder.rotation.x, ry = this.holder.rotation.y
     this.holder.rotation.y = ry + (yaw * Math.PI) / 180
@@ -865,7 +873,7 @@ export class SkinViewer {
     this.holder.rotation.x = rx; this.holder.rotation.y = ry
     if (this.isKnife()) this.setKnifePose(pose)
     this.resetView(); settle()
-    if (this.czPose) { const p = this.czPose; this.czPose = null; this.setPose(p.yaw, p.pitch) }
+    if (this.czPose) { const p = this.czPose; this.czPose = null; this.setPose(p.yaw, p.pitch, p.marge) }
     return c
   }
 
