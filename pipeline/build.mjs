@@ -677,8 +677,11 @@ for (const { def, kits } of guns) {
   const markup = gunMarkup(info)
   const acc = accroches.get(def.model_player) ?? {}
   const liste = listeAccroches(acc.meshes ?? []).concat(listeAccroches(acc.model ?? {}))
-  const pointST = liste.find((a) => /stat_?tra(c)?k/i.test(a.nom)) ?? null
+  const pointST = liste.find((a) => /^stat_?tra(c)?k$/i.test(a.nom)) ?? liste.find((a) => /stat_?tra(c)?k/i.test(a.nom)) ?? null
+  const pointLegacy = liste.find((a) => /^stat_?tra(c)?k_legacy$/i.test(a.nom)) ?? null
   const stattrak = pointST ? { nom: pointST.nom, os: pointST.os, ...versModele(pointST, acc.skeleton) } : null
+  // L'ancien modèle de l'arme (skins « legacy ») a son propre point.
+  if (stattrak && pointLegacy) stattrak.legacy = versModele(pointLegacy, acc.skeleton)
   stattrakDiag[def.name] = { model: def.model_player, erreur: acc.erreur ?? null, accroches: liste.map((a) => a.nom), stattrak, brut: pointST?.brut ?? null }
   const displayName = tr(def.item_name)
   const type = tr(def.item_type_name) || 'Rifle'
