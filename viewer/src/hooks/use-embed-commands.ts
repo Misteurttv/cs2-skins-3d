@@ -4,6 +4,7 @@ import type { ViewOptions } from '@/hooks/use-viewer-sync'
 import { asCommand, buildEmbedState, emit, EMBED_VERSION, replier, whenParentOrigin, type EmbedItemInfo, type EmbedOptions, type EmbedTarget } from '@/lib/embed'
 import type { SkinViewer } from '@/lib/viewer/skin-viewer'
 import type { Lighting, Viewmodel } from '@/lib/viewer/viewer-options'
+import { choisirStatTrak } from '@/lib/viewer/weapon-attachments'
 
 interface Context {
   viewer: SkinViewer | null
@@ -33,13 +34,24 @@ export function useEmbedCommands(context: Context): void {
       const { viewer, state, lighting, viewmodel, view, applyOptions, info, shareUrl, openShare, pendingOptions, setTarget, setView } = latest.current
       const reply = replier(e)
       switch (command.type) {
-        case 'cs3d:load':
-          pendingOptions.current = command.options ?? {}
+        case 'cs3d:load': {
+          const o = (command.options ?? {}) as EmbedOptions & { stattrak?: number | null }
+          if ('stattrak' in o) choisirStatTrak(o.stattrak == null ? null : Number(o.stattrak))
+          pendingOptions.current = o
           setTarget({ ...command.target })
           break
-        case 'cs3d:set':
-          applyOptions(command.options ?? {})
+        }
+        case 'cs3d:set': {
+          const o = (command.options ?? {}) as EmbedOptions & { stattrak?: number | null }
+          // Counter Zone : le compteur StatTrak (null = pas de module).
+          if ('stattrak' in o) {
+            const k = o.stattrak == null ? null : Number(o.stattrak)
+            if (viewer) void viewer.setStatTrak(k)
+            else choisirStatTrak(k)
+          }
+          applyOptions(o)
           break
+        }
         case 'cs3d:setMap':
           applyOptions({ map: command.map })
           break

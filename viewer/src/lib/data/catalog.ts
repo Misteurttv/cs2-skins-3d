@@ -63,6 +63,8 @@ export interface ItemData {
   meshes: Record<string, DrawCall[]>
   stickerSlots: StickerSlot[]
   keychainAnchors: KeychainAnchor[]
+  /** Counter Zone : le point du module StatTrak (et celui de l'ancien modèle). */
+  stattrak?: { pos: number[]; rot: number[]; legacy?: { pos: number[]; rot: number[] } } | null
 }
 
 export type ParamValue = number | boolean | number[] | string
@@ -256,6 +258,7 @@ function buildItem(item: ItemData, kit: KitData, seed = 1, only?: DrawCall): Ite
     rollPlan: rollPlan(kit), patternScale: num(p.g_flPatternTexCoordScale, 1),
     stickerMask: tex(body?.stickerMask), stickerSlots: item.stickerSlots.filter((s) => s.mesh === meshName || !s.mesh),
     keychainAnchors: item.keychainAnchors.filter((a) => a.legacy === (meshName === 'body_legacy')),
+    stattrak: item.stattrak ? (meshName === 'body_legacy' ? item.stattrak.legacy ?? item.stattrak : item.stattrak) : undefined,
     pp: undefined as PaintParams | undefined,
   }
   const v4 = (k: string, d: number) => vec(p[k], [d, d, d, d]).slice(0, 4) as Vec4

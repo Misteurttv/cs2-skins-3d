@@ -1084,6 +1084,11 @@ export class SkinViewer {
   }
 
   /** The charm on the weapon's keychain point (pattern, custom offset); null = none. Kept across loads. */
+  /** Counter Zone : le module StatTrak et son compteur (null = aucun). */
+  setStatTrak(kills: number | null): Promise<void> {
+    return this.attachments.setStatTrak(kills).then(() => this.fixed.patchAdded())
+  }
+
   setCharm(opts: CharmOptions | null): Promise<void> {
     return this.attachments.setCharm(opts).then(() => this.fixed.patchAdded())
   }

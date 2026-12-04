@@ -45,6 +45,8 @@ interface WeaponTextures {
   stickerMask?: string
   stickerSlots?: StickerSlot[]
   keychainAnchors?: KeychainAnchor[]
+  /** Counter Zone : où se pose le module StatTrak (espace du modèle : pouces, quaternion). */
+  stattrak?: StatTrakPoint
   /** The paint's csgo_customweapon parameters (catalog kits; otherwise each style's defaults). */
   pp?: PaintParams
   /**
@@ -55,6 +57,9 @@ interface WeaponTextures {
 }
 
 /** csgo_customweapon parameters the styles share (a kit's vmat + loose variables, else the shader defaults). */
+/** Counter Zone : le point du module StatTrak sur l'arme (pouces, quaternion). */
+export interface StatTrakPoint { pos: number[]; rot: number[] }
+
 export interface PaintParams {
   /** The shader's g_vPaintDurability = 1 − the vmat's value (per color: 0 = never wears … 1 = normal). */
   durability: Vec4

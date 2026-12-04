@@ -9,6 +9,28 @@ import type { WeaponRig } from '@/lib/viewer/firstperson'
 import { fitSkinning, snapToAnchors } from '@/lib/viewer/geometry'
 import type { LoadSink, ModelLoader } from '@/lib/viewer/model-loader'
 import type { CharmOptions, StickerOptions } from '@/lib/viewer/viewer-options'
+import { GAME_ROOT } from '@/lib/asset-layout'
+
+/** Counter Zone : le compteur StatTrak voulu (null = pas de module), gardé d'une arme à l'autre ; `?stattrak=` le donne d'entrée. */
+let stattrakVoulu: number | null = (() => {
+  try {
+    const v = new URLSearchParams(location.search).get('stattrak')
+    return v == null || v === '' ? null : Math.max(0, Math.min(999999, Math.floor(Number(v)) || 0))
+  } catch { return null }
+})()
+/** Counter Zone : choisit le compteur avant que la visionneuse soit prête (il servira à la prochaine arme). */
+export function choisirStatTrak(kills: number | null): void {
+  stattrakVoulu = kills == null || !Number.isFinite(kills) ? null : Math.max(0, Math.min(999999, Math.floor(kills)))
+}
+/** Le module StatTrak du jeu : son modèle et ses textures (corps, écran à chiffres). */
+const ST_DOSSIER = 'weapons/models/shared/stattrak/'
+const ST = {
+  modele: ST_DOSSIER + 'stattrak_module.glb',
+  couleur: ST_DOSSIER + 'materials/stattrak_module_color_tga_a44d35b2.png',
+  rugosite: ST_DOSSIER + 'materials/stattrak_module_rough_tga_9f02384d.png',
+  ao: ST_DOSSIER + 'materials/stattrak_module_ao_tga_abf699bb.png',
+  chiffres: ST_DOSSIER + 'materials/stattrak_digit_atlas_psd_bf07cc9c.png',
+}
 
 /** The weapon the attachments go on: the viewer's item and its model (its own space: inches, Z up). */
 export interface AttachmentTarget {
@@ -38,6 +60,9 @@ export class WeaponAttachments {
     home: THREE.Vector3
   } | null = null
   private texCache = new Map<string, Promise<THREE.Texture>>()
+  /** Counter Zone : le module StatTrak posé sur l'arme, et de quoi changer son compteur. */
+  private st: { holder: THREE.Object3D; afficher: (kills: number) => void } | null = null
+  private stToken = 0
   /** Bumped on every load / attachment change, so a stale async load doesn't land on a newer model. */
   private attachToken = 0
 
@@ -71,13 +96,93 @@ export class WeaponAttachments {
 
   /** Puts the stickers and the charm on the newly loaded weapon. */
   apply(): Promise<unknown> {
-    return Promise.all([this.applyStickers(), this.applyCharm()])
+    return Promise.all([this.applyStickers(), this.applyCharm(), this.applyStatTrak()])
   }
 
   /** The weapon was cleared (its charm went with it); a late charm load is dropped. */
   reset(): void {
     this.charm = null
     this.attachToken++
+    this.st = null
+    this.stToken++
+  }
+
+  /** Counter Zone : le module StatTrak avec son compteur de kills (null = pas de module). */
+  async setStatTrak(kills: number | null): Promise<void> {
+    const k = kills == null ? null : Math.max(0, Math.min(999999, Math.floor(kills) || 0))
+    stattrakVoulu = k
+    if (k != null && this.st) { this.st.afficher(k); return }
+    await this.applyStatTrak()
+  }
+
+  private async applyStatTrak(): Promise<void> {
+    const token = ++this.stToken
+    if (this.st) { this.st.holder.removeFromParent(); this.st = null }
+    const kills = stattrakVoulu
+    const { item, weaponRoot: root } = this.target()
+    const point = (item as { stattrak?: { pos: number[]; rot: number[] } } | null)?.stattrak
+    if (kills == null || !root || !point || !item?.drawCalls) return
+    const [gltf, couleur, rugosite, ao, chiffres] = await Promise.all([
+      this.loader.gltf.loadAsync(this.loader.textures.url(GAME_ROOT + ST.modele)),
+      this.texture(GAME_ROOT + ST.couleur, true), this.texture(GAME_ROOT + ST.rugosite, false),
+      this.texture(GAME_ROOT + ST.ao, false), this.texture(GAME_ROOT + ST.chiffres, true),
+    ]).catch(() => [] as unknown[])
+    if (!gltf || token !== this.stToken) return
+    let body: THREE.Mesh | null = null
+    root.traverse((o) => { if (!body && o instanceof THREE.Mesh && o.visible) body = o })
+    if (!body) return
+    const corps = new THREE.MeshStandardMaterial({ map: couleur as THREE.Texture, roughnessMap: rugosite as THREE.Texture, aoMap: ao as THREE.Texture, metalness: 0.6, roughness: 1 })
+    const ecran = new THREE.MeshBasicMaterial({ map: chiffres as THREE.Texture, toneMapped: false })
+    const scene = (gltf as { scene: THREE.Object3D }).scene
+    // L'écran : 6 cases, chacune marquée dans ses UV par son numéro (partie entière de u, 1 à 6) ; on y met la case
+    // du chiffre voulu dans l'image (colonne 1 + chiffre ; colonne 0 = le « 0 » éteint des zéros devant).
+    const cases: { uv: THREE.BufferAttribute; slot: number[]; fu: number[]; fv: number[] }[] = []
+    scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return
+      const uv = o.geometry.getAttribute('uv') as THREE.BufferAttribute | undefined
+      let max = 0
+      if (uv) for (let i = 0; i < uv.count; i++) max = Math.max(max, uv.getX(i))
+      if (uv && max > 1.5) {
+        o.material = ecran
+        const slot: number[] = [], fu: number[] = [], fv: number[] = []
+        for (let i = 0; i < uv.count; i++) {
+          const u = uv.getX(i), n = Math.floor(u + 1e-4)
+          slot.push(n); fu.push(u - n - (n - 1) / 16); fv.push(uv.getY(i) + 1)
+        }
+        cases.push({ uv, slot, fu, fv })
+      } else {
+        if (uv && !o.geometry.getAttribute('uv1')) o.geometry.setAttribute('uv1', uv)
+        o.material = corps
+      }
+    })
+    const afficher = (n: number) => {
+      const txt = String(Math.max(0, Math.min(999999, Math.floor(n)))).padStart(6, ' ')
+      for (const c of cases) {
+        for (let i = 0; i < c.uv.count; i++) {
+          const ch = txt[Math.max(0, Math.min(5, c.slot[i] - 1))]
+          const col = ch === ' ' ? 0 : 1 + Number(ch)
+          c.uv.setXY(i, col / 16 + c.fu[i], c.fv[i])
+        }
+        c.uv.needsUpdate = true
+      }
+    }
+    afficher(kills)
+    const mesh = body as THREE.Mesh
+    // Le module et l'arme sortent du même export (mètres, axes du glb) ; le point est dans l'espace du modèle (pouces).
+    const modelToMesh = new THREE.Matrix4().set(
+      0, 0.0254, 0, 0,
+      0, 0, 0.0254, 0,
+      0.0254, 0, 0, 0,
+      0, 0, 0, 1,
+    )
+    const pos = new THREE.Vector3(...(point.pos as [number, number, number]))
+    const rot = new THREE.Quaternion(...(point.rot as [number, number, number, number]))
+    const holder = new THREE.Group()
+    holder.matrixAutoUpdate = false
+    holder.matrix.copy(modelToMesh).multiply(new THREE.Matrix4().compose(pos, rot, new THREE.Vector3(1, 1, 1))).multiply(modelToMesh.clone().invert())
+    holder.add(scene)
+    mesh.add(holder)
+    this.st = { holder, afficher }
   }
 
   dispose(): void {

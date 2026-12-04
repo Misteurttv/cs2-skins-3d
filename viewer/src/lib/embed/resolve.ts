@@ -6,6 +6,7 @@ import { resolveInspect } from '@/lib/inspect-resolve'
 import type { Selection } from '@/lib/selection'
 import { agentPatchesFromParam, agentPatchesToParam, PATCH_SLOTS, stickersToParam } from '@/lib/url-state'
 import type { EmbedTarget } from './types'
+import { choisirStatTrak } from '@/lib/viewer/weapon-attachments'
 
 export interface ResolvedTarget {
   selection: Selection
@@ -42,6 +43,8 @@ export function resolveTarget(target: EmbedTarget, catalog: CatalogIndex, attach
   if (r.kind === 'sticker') return { selection: { kind: 'sticker', id: r.id }, params: { swear: r.wear ? String(+r.wear.toFixed(3)) : null } }
   if (r.kind === 'charm') return { selection: { kind: 'charm', id: r.id }, seed: r.seed, params: { cseed: r.seed ? String(r.seed) : null, cst: r.sticker } }
   const fromLink = 'inspect' in target
+  // Counter Zone : une arme StatTrak™ (qualité 9) montre son module avec son compteur.
+  if (fromLink) choisirStatTrak(link.quality === 9 ? link.killeatervalue ?? 0 : null)
   const { id, seed, offset, position, sticker } = r.charm
   return {
     selection: { kind: 'skin', item: r.item, kit: r.kit },
