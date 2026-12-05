@@ -861,18 +861,31 @@ export class SkinViewer {
   }
 
   /** Counter Zone : la pose voulue par le Studio (degrés), gardée tant qu'aucune autre n'arrive. */
-  private czPose: { yaw: number; pitch: number; rx: number; ry: number; marge: number } | null = null
+  private czPose: { yaw: number; pitch: number; base: THREE.Quaternion; marge: number } | null = null
+  /**
+   * Counter Zone : tourne l'objet comme si on le tenait devant l'écran, depuis sa pose de face `base` :
+   * gauche-droite = autour de la verticale ; haut-bas = autour de l'axe horizontal DE L'ÉCRAN (l'objet bascule vers
+   * nous et montre son dessus). Avant, haut-bas tournait autour d'un axe de l'objet qui, vu de profil, est
+   * perpendiculaire à l'écran : l'arme se penchait au lieu de basculer.
+   */
+  private czOrienter(base: THREE.Quaternion, yaw: number, pitch: number): void {
+    this.camera.updateMatrixWorld()
+    const droite = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0).normalize()
+    const haut = new THREE.Vector3(0, 1, 0)
+    this.holder.quaternion.copy(base)
+      .premultiply(new THREE.Quaternion().setFromAxisAngle(haut, (yaw * Math.PI) / 180))
+      .premultiply(new THREE.Quaternion().setFromAxisAngle(droite, (pitch * Math.PI) / 180))
+  }
   /**
    * @param marge la caméra recule de ce facteur (le Studio agrandit d'autant la vue) : l'objet garde sa taille à
    *   l'écran mais a de la place tout autour, donc il n'est plus coupé quand il tourne.
    */
   setPose(yaw: number, pitch: number, marge = 1): void {
-    if (!this.czPose) { this.controls.enabled = false; this.autoRotate = false; this.resetView(); if (this.fixed.active) this.fixed.step(); this.czPose = { yaw: 0, pitch: 0, rx: this.holder.rotation.x, ry: this.holder.rotation.y, marge: 1 } }
+    if (!this.czPose) { this.controls.enabled = false; this.autoRotate = false; this.resetView(); if (this.fixed.active) this.fixed.step(); this.czPose = { yaw: 0, pitch: 0, base: this.holder.quaternion.clone(), marge: 1 } }
     this.czPose.yaw = yaw; this.czPose.pitch = pitch
     const m = Math.max(1, Math.min(3, Number(marge) || 1))
     if (this.czPose.marge !== m || this.camera.zoom !== 1 / m) { this.czPose.marge = m; this.camera.zoom = 1 / m; this.camera.updateProjectionMatrix() }
-    this.holder.rotation.y = this.czPose.ry + (yaw * Math.PI) / 180
-    this.holder.rotation.x = this.czPose.rx + (pitch * Math.PI) / 180
+    this.czOrienter(this.czPose.base, yaw, pitch)
   }
 
   /** Counter Zone : l'objet seul, tourné de `yaw` degrés et penché de `pitch` degrés depuis la vue de face. */
@@ -883,12 +896,11 @@ export class SkinViewer {
     // (le rendu sous un angle garde le cadrage d'origine : sans le recul de la vue en direct)
     if (this.camera.zoom !== 1) { this.camera.zoom = 1; this.camera.updateProjectionMatrix() }
     this.resetView(); settle()
-    const rx = this.holder.rotation.x, ry = this.holder.rotation.y
-    this.holder.rotation.y = ry + (yaw * Math.PI) / 180
-    this.holder.rotation.x = rx + (pitch * Math.PI) / 180
+    const base = this.holder.quaternion.clone()
+    this.czOrienter(base, yaw, pitch)
     this.holder.updateMatrixWorld(true)
     const c = this.renderItem(longSide, false)
-    this.holder.rotation.x = rx; this.holder.rotation.y = ry
+    this.holder.quaternion.copy(base)
     if (this.isKnife()) this.setKnifePose(pose)
     this.resetView(); settle()
     if (this.czPose) { const p = this.czPose; this.czPose = null; this.setPose(p.yaw, p.pitch, p.marge) }
