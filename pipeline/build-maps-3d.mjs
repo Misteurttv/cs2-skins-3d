@@ -14,7 +14,7 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { NodeIO } from '@gltf-transform/core'
+import { NodeIO, Primitive } from '@gltf-transform/core'
 import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions'
 import { dedup, getBounds, instance, meshopt, prune, simplifyPrimitive, weld } from '@gltf-transform/functions'
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer'
@@ -23,7 +23,7 @@ import { EXTRACTED, SOURCE, WEB, insideRoot, parseArgs } from './lib/paths.mjs'
 import { cwebp } from './lib/webp.mjs'
 
 /** Changer ce nombre refait toutes les maps (quand la façon de les alléger change). */
-const VERSION = 6 // … 5 : sols et eau gardés · 6 : murs complets (bords bloqués, monde non simplifié) + version détaillée
+const VERSION = 6 // … 5 : sols et eau gardés · 6 : murs complets (bords bloqués, monde non simplifié) + version détaillée (les morceaux non triangles ne sont plus simplifiés)
 /** Côté le plus long d'une texture, en pixels. */
 /** Deux versions de chaque map : « normale » (par défaut, légère) et « détaillée » (bouton Plus de détails sur le site).
  *  ratio : part des triangles gardés sur les objets décoratifs ; erreur : écart toléré ; textures : côté maximum en px. */
@@ -168,11 +168,19 @@ async function alleger(id, gltf, sortie, N) {
   // Simplification des objets décoratifs seulement : les murs et sols du monde (« meshset ») sont déjà simples dans le
   // jeu et restent tels quels. Bords bloqués : deux morceaux qui se touchent restent collés (pas de fente dans un mur).
   const monde = new Set()
+  let nonSimplifies = 0
   for (const n of root.listNodes()) if (n.getMesh() && /meshset|_mesh_/i.test(n.getName())) monde.add(n.getMesh())
   for (const m of root.listMeshes()) {
     if (monde.has(m)) continue
-    for (const p of m.listPrimitives()) simplifyPrimitive(p, { simplifier: MeshoptSimplifier, ratio: N.ratio, error: N.erreur, lockBorder: true })
+    for (const p of m.listPrimitives()) {
+      // Seulement les morceaux faits de triangles : les lignes et les points (câbles, fils…) font planter l'outil.
+      const idx = p.getIndices(), pos = p.getAttribute('POSITION')
+      if (p.getMode() !== Primitive.Mode.TRIANGLES || !pos || (idx ? idx.getCount() : pos.getCount()) % 3) { nonSimplifies++; continue }
+      // Un morceau qui plante quand même est gardé tel quel : la map entière n'est plus perdue pour un seul morceau.
+      try { simplifyPrimitive(p, { simplifier: MeshoptSimplifier, ratio: N.ratio, error: N.erreur, lockBorder: true }) } catch { nonSimplifies++ }
+    }
   }
+  if (nonSimplifies) console.log(`     ${nonSimplifies} morceau(x) garde(s) sans simplification`)
   await doc.transform(prune())
 
   // 4. Les textures restantes en WebP, 512 px au plus.
