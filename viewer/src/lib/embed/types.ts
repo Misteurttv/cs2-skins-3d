@@ -111,5 +111,7 @@ export interface EmbedParams {
   ui: boolean
   transparent: boolean
   lite: boolean
+  /** Counter Zone (Studio, fiche skin) : 1 pixel par pixel de l'écran, lissage gardé, sans montée en résolution. */
+  studio: boolean
   max: boolean
 }

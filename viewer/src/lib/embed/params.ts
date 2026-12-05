@@ -59,6 +59,7 @@ export function parseEmbedParams(params: URLSearchParams): EmbedParams {
     ui: params.get('ui') !== '0',
     transparent: params.get('bg') === 'transparent',
     lite: params.get('quality') === 'lite',
+    studio: params.get('quality') === 'studio',
     max: params.get('quality') === 'max',
   }
 }
