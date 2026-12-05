@@ -23,11 +23,11 @@ import { EXTRACTED, SOURCE, WEB, insideRoot, parseArgs } from './lib/paths.mjs'
 import { cwebp } from './lib/webp.mjs'
 
 /** Changer ce nombre refait toutes les maps (quand la façon de les alléger change). */
-const VERSION = 1
+const VERSION = 2 // 2 : formes 4 fois plus simples, plus de petits objets retirés, textures manquantes tolérées
 /** Côté le plus long d'une texture, en pixels. */
 const TEXTURE_MAX = 512
 /** Un objet plus petit que cette part de la map (diagonale) est retiré : bouteilles, déchets, petits câbles… */
-const PETIT = 0.006
+const PETIT = 0.01
 /** Ce qu'on ne garde pas, d'après le nom de l'objet ou de son matériau. */
 const INUTILE = /(^|[\/_.\s-])(sky|skybox|toolsnodraw|nodraw|tools|clip|trigger|playerclip|invisible|blocklight|occluder|foliage|grass|ivy|leaves|leaf|bush|weeds?|decals?|overlay|graffiti|trash|debris|litter|cables?|wires?|rope|fx|particles?)([\/_.\s-]|\d|$)/i
 
@@ -45,7 +45,8 @@ const nomLisible = (id) => id.replace(/^(de|cs|ar)_/, '').split('_').map((m) => 
 function listerMaps() {
   if (!existsSync(DOSSIER_MAPS)) throw new Error(`dossier des maps introuvable : ${DOSSIER_MAPS}`)
   return readdirSync(DOSSIER_MAPS)
-    .filter((f) => /^(de|cs|ar)_[a-z0-9_]+\.vpk$/i.test(f) && !/_(vanity|skybox|\d{3}|dir)\.vpk$/i.test(f))
+    // Sans les versions « Night » : sans l'éclairage du jeu, elles sont identiques aux versions de jour.
+    .filter((f) => /^(de|cs|ar)_[a-z0-9_]+\.vpk$/i.test(f) && !/_(vanity|skybox|night|\d{3}|dir)\.vpk$/i.test(f))
     .map((f) => f.replace(/\.vpk$/i, '').toLowerCase())
     .filter((id) => !FILTRE || id.includes(FILTRE))
     .sort()
@@ -62,9 +63,28 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies(
   'meshopt.encoder': MeshoptEncoder,
 })
 
+/** Image PNG de 1 × 1 pixel gris, pour remplacer une texture que l'outil de Valve n'a pas écrite. */
+const PNG_VIDE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4XmNoAAAAggCB4fxZeAAAAABJRU5ErkJggg==', 'base64')
+
+/** Remplace par une image vide chaque texture citée par la map mais absente du dossier (sinon la lecture s'arrête). */
+function texturesManquantes(gltf) {
+  let j
+  try { j = JSON.parse(readFileSync(gltf, 'utf8')) } catch { return 0 }
+  let n = 0
+  for (const img of j.images ?? []) {
+    if (!img.uri || img.uri.startsWith('data:')) continue
+    const f = path.resolve(path.dirname(gltf), decodeURIComponent(img.uri))
+    if (!f.startsWith(path.resolve(path.dirname(gltf)) + path.sep) || existsSync(f)) continue
+    writeFileSync(f, PNG_VIDE); n++
+  }
+  return n
+}
+
 /** Allège la map exportée et écrit le .glb. Renvoie ses chiffres. */
 async function alleger(id, gltf, sortie) {
   await MeshoptDecoder.ready; await MeshoptEncoder.ready; await MeshoptSimplifier.ready
+  const vides = texturesManquantes(gltf)
+  if (vides) console.log(`     ${vides} texture(s) absente(s) remplacee(s) par une image vide`)
   const doc = await io.read(gltf)
   const root = doc.getRoot()
   const scene = root.getDefaultScene() ?? root.listScenes()[0]
@@ -96,7 +116,7 @@ async function alleger(id, gltf, sortie) {
     mat.setNormalTexture(null).setMetallicRoughnessTexture(null).setOcclusionTexture(null).setEmissiveTexture(null)
     mat.setMetallicFactor(0).setRoughnessFactor(1)
   }
-  await doc.transform(prune(), dedup(), instance({ min: 3 }), weld(), simplify({ simplifier: MeshoptSimplifier, ratio: 0.5, error: 0.002 }), prune())
+  await doc.transform(prune(), dedup(), instance({ min: 3 }), weld(), simplify({ simplifier: MeshoptSimplifier, ratio: 0.2, error: 0.006 }), prune())
 
   // 4. Les textures restantes en WebP, 512 px au plus.
   const tmp = path.join(TRAVAIL, id, 'tex')
