@@ -23,13 +23,13 @@ import { EXTRACTED, SOURCE, WEB, insideRoot, parseArgs } from './lib/paths.mjs'
 import { cwebp } from './lib/webp.mjs'
 
 /** Changer ce nombre refait toutes les maps (quand la façon de les alléger change). */
-const VERSION = 2 // 2 : formes 4 fois plus simples, plus de petits objets retirés, textures manquantes tolérées
+const VERSION = 3 // 2 : formes 4 fois plus simples, petits objets, textures manquantes · 3 : sans arbres ni plantes
 /** Côté le plus long d'une texture, en pixels. */
 const TEXTURE_MAX = 512
 /** Un objet plus petit que cette part de la map (diagonale) est retiré : bouteilles, déchets, petits câbles… */
 const PETIT = 0.01
 /** Ce qu'on ne garde pas, d'après le nom de l'objet ou de son matériau. */
-const INUTILE = /(^|[\/_.\s-])(sky|skybox|toolsnodraw|nodraw|tools|clip|trigger|playerclip|invisible|blocklight|occluder|foliage|grass|ivy|leaves|leaf|bush|weeds?|decals?|overlay|graffiti|trash|debris|litter|cables?|wires?|rope|fx|particles?)([\/_.\s-]|\d|$)/i
+const INUTILE = /(^|[\/_.\s-])(sky|skybox|toolsnodraw|nodraw|tools|clip|trigger|playerclip|invisible|blocklight|occluder|foliage|grass|ivy|leaves|leaf|bush(es)?|weeds?|trees?|palms?|palmtree|plants?|branch(es)?|bark|shrubs?|hedges?|vegetation|vines?|flowers?|cactus|bamboo|potted|decals?|overlay|graffiti|trash|debris|litter|cables?|wires?|rope|fx|particles?)([\/_.\s-]|\d|$)/i
 
 const args = parseArgs(process.argv.slice(2))
 const FILTRE = args.map ? String(args.map).toLowerCase().trim() : null
