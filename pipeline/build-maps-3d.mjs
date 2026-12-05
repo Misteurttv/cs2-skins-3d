@@ -142,6 +142,8 @@ async function alleger(id, gltf, sortie) {
   }
   if (textures.length) doc.createExtension(EXTTextureWebP).setRequired(true)
 
+  // Les lampes de la map (copiées du jeu, des centaines) : inutiles sur le site, qui a son propre soleil.
+  for (const e of root.listExtensionsUsed()) if (e.extensionName === 'KHR_lights_punctual') e.dispose()
   // Les notes du jeu sur chaque matière ne servent plus : on les retire (moins de poids).
   for (const x of [...root.listMaterials(), ...root.listNodes(), ...root.listMeshes()]) x.setExtras({})
 
