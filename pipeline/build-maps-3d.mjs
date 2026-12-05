@@ -13,8 +13,10 @@
 // Les fichiers fabriqués appartiennent à Valve : usage personnel, jamais dans le dépôt git.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { spawn, execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import path from 'node:path'
-import { NodeIO, Primitive } from '@gltf-transform/core'
+import { Logger, NodeIO, Primitive } from '@gltf-transform/core'
 import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions'
 import { cloneDocument, dedup, getBounds, instance, meshopt, prune, simplifyPrimitive, weld } from '@gltf-transform/functions'
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer'
@@ -77,6 +79,18 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies(
   'meshopt.decoder': MeshoptDecoder,
   'meshopt.encoder': MeshoptEncoder,
 })
+// Les centaines de lignes « quantize: Skipping… » / « prune: Removed… » cachaient l'avancement : seules les erreurs restent.
+const SILENCE = new Logger(Logger.Verbosity.ERROR)
+io.setLogger(SILENCE)
+
+// ── Repère d'avancement ───────────────────────────────────────────────────────────────────────────────────────────
+// Chaque map est faite dans un programme à part (voir « Lancement ») qui écrit ici son étape en cours. Le programme
+// principal la relit et affiche toutes les 30 s « toujours en cours… » : on voit toujours si ça avance ou si c'est bloqué.
+const UNE_MAP = process.env.CZ_UNE_MAP || null
+function etape(texte, afficher = false) {
+  if (afficher) console.log(`     ${texte}`)
+  if (process.env.CZ_ETAT) try { writeFileSync(process.env.CZ_ETAT, texte) } catch { /* pas grave */ }
+}
 
 /** Image PNG de 1 × 1 pixel gris, pour remplacer une texture que l'outil de Valve n'a pas écrite. */
 const PNG_VIDE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4XmNoAAAAggCB4fxZeAAAAABJRU5ErkJggg==', 'base64')
@@ -100,7 +114,10 @@ async function alleger(id, gltf, sortie, N) {
   await MeshoptDecoder.ready; await MeshoptEncoder.ready; await MeshoptSimplifier.ready
   const vides = texturesManquantes(gltf)
   if (vides) console.log(`     ${vides} texture(s) absente(s) remplacee(s) par une image vide`)
+  const nomVersion = N === NIVEAUX.detail ? 'version detaillee' : 'version normale'
+  etape(`${nomVersion} : lecture de la map`, true)
   const doc = await io.read(gltf)
+  doc.setLogger(SILENCE)
   const root = doc.getRoot()
   const scene = root.getDefaultScene() ?? root.listScenes()[0]
   if (!scene) throw new Error('map vide')
@@ -184,8 +201,11 @@ async function alleger(id, gltf, sortie, N) {
   const monde = new Set()
   let nonSimplifies = 0
   for (const n of root.listNodes()) if (n.getMesh() && /meshset|_mesh_/i.test(n.getName())) monde.add(n.getMesh())
-  for (const m of root.listMeshes()) {
-    if (monde.has(m)) continue
+  const aSimplifier = root.listMeshes().filter((m) => !monde.has(m))
+  etape(`${nomVersion} : allegement des objets 0/${aSimplifier.length}`, true)
+  let nm = 0
+  for (const m of aSimplifier) {
+    if (++nm % 100 === 0) etape(`${nomVersion} : allegement des objets ${nm}/${aSimplifier.length}`)
     for (const p of m.listPrimitives()) {
       // Seulement les morceaux faits de triangles : les lignes et les points (câbles, fils…) font planter l'outil.
       const idx = p.getIndices(), pos = p.getAttribute('POSITION')
@@ -201,8 +221,10 @@ async function alleger(id, gltf, sortie, N) {
   const tmp = path.join(TRAVAIL, id, 'tex')
   mkdirSync(tmp, { recursive: true })
   const textures = root.listTextures()
+  etape(`${nomVersion} : textures 0/${textures.length}`, true)
   let i = 0
   for (const t of textures) {
+    if (i % 10 === 0) etape(`${nomVersion} : textures ${i}/${textures.length}`)
     const img = t.getImage()
     if (!img) continue
     const dim = t.getMimeType() === 'image/png' ? taillePng(Buffer.from(img)) : null
@@ -225,6 +247,7 @@ async function alleger(id, gltf, sortie, N) {
   // 5. Compression des formes et un seul fichier .glb.
   // Filet de sécurité : si la compression plante encore sur un morceau bizarre, la map est gardée sans cette
   // compression (fichier plus lourd) au lieu d'être perdue.
+  etape(`${nomVersion} : compression et ecriture du fichier`, true)
   mkdirSync(path.dirname(sortie), { recursive: true })
   const avant = cloneDocument(doc)
   try {
@@ -241,6 +264,62 @@ async function alleger(id, gltf, sortie, N) {
   for (const m of root.listMeshes()) for (const p of m.listPrimitives()) triangles += Math.round((p.getIndices()?.getCount() ?? p.getAttribute('POSITION')?.getCount() ?? 0) / 3)
   const detail = [...journal].sort((a, b) => b[1] - a[1]).slice(0, 80).map(([k, n]) => `${n} triangles · ${k}`)
   return { detail, retires, triangles, textures: root.listTextures().length, bornes: { min: bornes.min.map((x) => +x.toFixed(2)), max: bornes.max.map((x) => +x.toFixed(2)) } }
+}
+
+// ── Une seule map (programme à part, lancé par le programme principal) ──────────────────────────────────────────────
+// Elle écrit son résultat dans CZ_RESULTAT. Si elle reste bloquée, le programme principal peut l'arrêter sans tout perdre.
+if (UNE_MAP) {
+  const id = UNE_MAP, vpk = path.join(DOSSIER_MAPS, id + '.vpk')
+  const glb = insideRoot(EXTRACTED, path.join(SORTIE, id + '.glb'))
+  const glbHd = insideRoot(EXTRACTED, path.join(SORTIE, id + NIVEAUX.detail.suffixe + '.glb'))
+  const brut = insideRoot(EXTRACTED, path.join(TRAVAIL, id, 'brut'))
+  try {
+    rmSync(brut, { recursive: true, force: true })
+    etape('export de la map depuis le jeu (outil de Valve)', true)
+    runTool(['map', '--vpk', vpk, '--out', brut])
+    // Les deux versions sont faites depuis le même export (le fichier exporté n'est relu, pas refait).
+    const r = await alleger(id, path.join(brut, id + '.gltf'), glb, NIVEAUX.normal)
+    const rHd = await alleger(id, path.join(brut, id + '.gltf'), glbHd, NIVEAUX.detail)
+    rmSync(brut, { recursive: true, force: true }) // l'export brut est très lourd : on ne le garde pas
+    writeFileSync(process.env.CZ_RESULTAT, JSON.stringify({ r, rHd }))
+    process.exit(0)
+  } catch (e) {
+    try { writeFileSync(process.env.CZ_RESULTAT, JSON.stringify({ erreur: e.message })) } catch { /* rien */ }
+    process.exit(1)
+  }
+}
+
+/** Lance une map dans un programme à part, affiche « toujours en cours » toutes les 30 s, l'arrête après LIMITE_MIN. */
+const LIMITE_MIN = Number(process.env.CZ_MAPS_LIMITE_MIN) || 20
+function faireUneMap(id) {
+  return new Promise((ok) => {
+    const dossier = insideRoot(EXTRACTED, path.join(TRAVAIL, id)); mkdirSync(dossier, { recursive: true })
+    const resultat = path.join(dossier, 'resultat.json'), etat = path.join(dossier, 'etape.txt')
+    rmSync(resultat, { force: true }); writeFileSync(etat, 'demarrage')
+    const debut = Date.now()
+    const enfant = spawn(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], {
+      env: { ...process.env, CZ_UNE_MAP: id, CZ_RESULTAT: resultat, CZ_ETAT: etat }, stdio: 'inherit', detached: process.platform !== 'win32' })
+    const duree = () => { const s = Math.round((Date.now() - debut) / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s` }
+    let tropLong = false
+    const signe = setInterval(() => {
+      let e = ''; try { e = readFileSync(etat, 'utf8') } catch { /* rien */ }
+      console.log(`     ... toujours en cours (${duree()}) : ${e}`)
+      process.stdout.write(`\x1b]0;⏳ ${nomLisible(id)} - ${duree()} - ${e}\x07`)
+      if (Date.now() - debut > LIMITE_MIN * 60000 && !tropLong) {
+        tropLong = true
+        console.log(`     ⚠️  ${nomLisible(id)} depasse ${LIMITE_MIN} min : elle est mise de cote, on passe a la suivante`)
+        // Windows : on arrête aussi l'outil d'export lancé par la map (sinon il continuerait tout seul)
+        if (process.platform === 'win32') { try { execFileSync('taskkill', ['/pid', String(enfant.pid), '/T', '/F'], { stdio: 'ignore' }) } catch { /* déjà fini */ } }
+        else { try { process.kill(-enfant.pid, 'SIGKILL') } catch { enfant.kill('SIGKILL') } } // tout le groupe (outil compris)
+      }
+    }, 30000)
+    enfant.on('exit', () => {
+      clearInterval(signe)
+      let r = null; try { r = JSON.parse(readFileSync(resultat, 'utf8')) } catch { /* rien */ }
+      if (tropLong) r = { erreur: `trop longue (plus de ${LIMITE_MIN} min), mise de cote : relance le choix 9 pour reessayer` }
+      ok({ ...(r || { erreur: 'arret inattendu' }), duree: duree() })
+    })
+  })
 }
 
 // ── Lancement ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -269,22 +348,17 @@ for (const [k, id] of maps.entries()) {
   const glb = insideRoot(EXTRACTED, path.join(SORTIE, id + '.glb'))
   const glbHd = insideRoot(EXTRACTED, path.join(SORTIE, id + NIVEAUX.detail.suffixe + '.glb'))
   if (cache[id]?.cle === cle && existsSync(glb) && existsSync(glbHd)) { console.log('     deja faite, gardee'); continue }
-  const brut = insideRoot(EXTRACTED, path.join(TRAVAIL, id, 'brut'))
-  const debut = Date.now()
+  const fait = await faireUneMap(id)
   try {
-    rmSync(brut, { recursive: true, force: true })
-    runTool(['map', '--vpk', vpk, '--out', brut])
-    // Les deux versions sont faites depuis le même export (le fichier exporté n'est relu, pas refait).
-    const r = await alleger(id, path.join(brut, id + '.gltf'), glb, NIVEAUX.normal)
-    const rHd = await alleger(id, path.join(brut, id + '.gltf'), glbHd, NIVEAUX.detail)
+    if (fait.erreur) throw new Error(fait.erreur)
+    const { r, rHd } = fait
     const poids = statSync(glb).size, poidsHd = statSync(glbHd).size
     const { detail, ...chiffres } = r
     retraits[id] = detail
     cache[id] = { cle, nom: nomLisible(id), fichier: `${id}.glb`, poids, fichierHd: `${id}${NIVEAUX.detail.suffixe}.glb`, poidsHd, trianglesHd: rHd.triangles, ...chiffres, le: new Date().toISOString() }
     writeFileSync(CACHE, JSON.stringify(cache, null, 1))
-    rmSync(brut, { recursive: true, force: true }) // l'export brut est très lourd : on ne le garde pas
     faites++
-    console.log(`     ✅ normale ${(poids / 1048576).toFixed(1)} Mo (${r.triangles.toLocaleString('fr-FR')} triangles), detaillee ${(poidsHd / 1048576).toFixed(1)} Mo (${rHd.triangles.toLocaleString('fr-FR')} triangles) en ${Math.round((Date.now() - debut) / 1000)} s`)
+    console.log(`     ✅ normale ${(poids / 1048576).toFixed(1)} Mo (${r.triangles.toLocaleString('fr-FR')} triangles), detaillee ${(poidsHd / 1048576).toFixed(1)} Mo (${rHd.triangles.toLocaleString('fr-FR')} triangles) en ${fait.duree}`)
   } catch (e) {
     ratees.push(`${nomLisible(id)} : ${e.message}`)
     console.log(`     ❌ ${nomLisible(id)} ratee : ${e.message}`)
