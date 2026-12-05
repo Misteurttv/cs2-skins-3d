@@ -16,18 +16,23 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import path from 'node:path'
 import { NodeIO } from '@gltf-transform/core'
 import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions'
-import { dedup, getBounds, instance, meshopt, prune, simplify, weld } from '@gltf-transform/functions'
+import { dedup, getBounds, instance, meshopt, prune, simplifyPrimitive, weld } from '@gltf-transform/functions'
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer'
 import { TOOL, runTool } from './lib/extract.mjs'
 import { EXTRACTED, SOURCE, WEB, insideRoot, parseArgs } from './lib/paths.mjs'
 import { cwebp } from './lib/webp.mjs'
 
 /** Changer ce nombre refait toutes les maps (quand la façon de les alléger change). */
-const VERSION = 5 // 2 : formes plus simples · 3 : sans arbres · 4 : tri par matière · 5 : sols et eau gardés, décor flottant retiré
+const VERSION = 6 // … 5 : sols et eau gardés · 6 : murs complets (bords bloqués, monde non simplifié) + version détaillée
 /** Côté le plus long d'une texture, en pixels. */
-const TEXTURE_MAX = 512
+/** Deux versions de chaque map : « normale » (par défaut, légère) et « détaillée » (bouton Plus de détails sur le site).
+ *  ratio : part des triangles gardés sur les objets décoratifs ; erreur : écart toléré ; textures : côté maximum en px. */
+const NIVEAUX = {
+  normal: { suffixe: '', ratio: 0.2, erreur: 0.006, textures: 512, qualite: 70 },
+  detail: { suffixe: '-hd', ratio: 0.45, erreur: 0.002, textures: 1024, qualite: 75 },
+}
 /** Un objet plus petit que cette part de la map (diagonale) est retiré : bouteilles, déchets, petits câbles… */
-const PETIT = 0.01
+const PETIT = 0.005 // petits objets : vraiment petits (un encadrement ou un muret reste)
 /** Ce qu'on ne garde pas, d'après le nom de l'objet ou de son matériau. */
 // Volontairement court : des SOLS s'appellent parfois « debris », « decal », « trash »… (béton avec débris, etc.).
 // Le reste (végétation, fumée, décalques) est reconnu par le type de matière du jeu, plus fiable.
@@ -91,7 +96,7 @@ function texturesManquantes(gltf) {
 }
 
 /** Allège la map exportée et écrit le .glb. Renvoie ses chiffres. */
-async function alleger(id, gltf, sortie) {
+async function alleger(id, gltf, sortie, N) {
   await MeshoptDecoder.ready; await MeshoptEncoder.ready; await MeshoptSimplifier.ready
   const vides = texturesManquantes(gltf)
   if (vides) console.log(`     ${vides} texture(s) absente(s) remplacee(s) par une image vide`)
@@ -159,7 +164,16 @@ async function alleger(id, gltf, sortie) {
     mat.setNormalTexture(null).setMetallicRoughnessTexture(null).setOcclusionTexture(null).setEmissiveTexture(null)
     mat.setMetallicFactor(0).setRoughnessFactor(1)
   }
-  await doc.transform(prune(), dedup(), instance({ min: 3 }), weld(), simplify({ simplifier: MeshoptSimplifier, ratio: 0.2, error: 0.006 }), prune())
+  await doc.transform(prune(), dedup(), instance({ min: 3 }), weld())
+  // Simplification des objets décoratifs seulement : les murs et sols du monde (« meshset ») sont déjà simples dans le
+  // jeu et restent tels quels. Bords bloqués : deux morceaux qui se touchent restent collés (pas de fente dans un mur).
+  const monde = new Set()
+  for (const n of root.listNodes()) if (n.getMesh() && /meshset|_mesh_/i.test(n.getName())) monde.add(n.getMesh())
+  for (const m of root.listMeshes()) {
+    if (monde.has(m)) continue
+    for (const p of m.listPrimitives()) simplifyPrimitive(p, { simplifier: MeshoptSimplifier, ratio: N.ratio, error: N.erreur, lockBorder: true })
+  }
+  await doc.transform(prune())
 
   // 4. Les textures restantes en WebP, 512 px au plus.
   const tmp = path.join(TRAVAIL, id, 'tex')
@@ -174,9 +188,9 @@ async function alleger(id, gltf, sortie) {
     i++
     if (!dim) { t.dispose(); continue } // format inattendu : on retire plutôt que de garder une grosse image
     writeFileSync(entree, img)
-    const echelle = Math.min(1, TEXTURE_MAX / Math.max(dim.w, dim.h))
+    const echelle = Math.min(1, N.textures / Math.max(dim.w, dim.h))
     const extra = echelle < 1 ? ['-resize', String(Math.max(4, Math.round(dim.w * echelle))), String(Math.max(4, Math.round(dim.h * echelle)))] : []
-    await cwebp(entree, fin, 'photo', [...extra, '-q', '70'])
+    await cwebp(entree, fin, 'photo', [...extra, '-q', String(N.qualite)])
     t.setImage(readFileSync(fin)).setMimeType('image/webp').setURI(`${t.getName() || 'tex' + i}.webp`)
   }
   if (textures.length) doc.createExtension(EXTTextureWebP).setRequired(true)
@@ -212,7 +226,7 @@ const FICHIER_RETRAITS = path.join(TRAVAIL, 'maps-3d-retraits.json')
 let retraits = {}
 try { retraits = JSON.parse(readFileSync(FICHIER_RETRAITS, 'utf8')) } catch { /* premier lancement */ }
 // Maps exclues : leur ancien fichier est supprimé.
-for (const id of EXCLUES) { rmSync(path.join(SORTIE, id + '.glb'), { force: true }); delete cache[id]; delete retraits[id] }
+for (const id of EXCLUES) { for (const f of [id + '.glb', id + '-hd.glb']) rmSync(path.join(SORTIE, f), { force: true }); delete cache[id]; delete retraits[id] }
 let faites = 0
 for (const [k, id] of maps.entries()) {
   const pct = Math.floor((k / maps.length) * 100)
@@ -222,21 +236,24 @@ for (const [k, id] of maps.entries()) {
   const st = statSync(vpk)
   const cle = `${VERSION}|${st.size}|${Math.round(st.mtimeMs)}|${Math.round(outil)}`
   const glb = insideRoot(EXTRACTED, path.join(SORTIE, id + '.glb'))
-  if (cache[id]?.cle === cle && existsSync(glb)) { console.log('     deja faite, gardee'); continue }
+  const glbHd = insideRoot(EXTRACTED, path.join(SORTIE, id + NIVEAUX.detail.suffixe + '.glb'))
+  if (cache[id]?.cle === cle && existsSync(glb) && existsSync(glbHd)) { console.log('     deja faite, gardee'); continue }
   const brut = insideRoot(EXTRACTED, path.join(TRAVAIL, id, 'brut'))
   const debut = Date.now()
   try {
     rmSync(brut, { recursive: true, force: true })
     runTool(['map', '--vpk', vpk, '--out', brut])
-    const r = await alleger(id, path.join(brut, id + '.gltf'), glb)
-    const poids = statSync(glb).size
+    // Les deux versions sont faites depuis le même export (le fichier exporté n'est relu, pas refait).
+    const r = await alleger(id, path.join(brut, id + '.gltf'), glb, NIVEAUX.normal)
+    const rHd = await alleger(id, path.join(brut, id + '.gltf'), glbHd, NIVEAUX.detail)
+    const poids = statSync(glb).size, poidsHd = statSync(glbHd).size
     const { detail, ...chiffres } = r
     retraits[id] = detail
-    cache[id] = { cle, nom: nomLisible(id), fichier: `${id}.glb`, poids, ...chiffres, le: new Date().toISOString() }
+    cache[id] = { cle, nom: nomLisible(id), fichier: `${id}.glb`, poids, fichierHd: `${id}${NIVEAUX.detail.suffixe}.glb`, poidsHd, trianglesHd: rHd.triangles, ...chiffres, le: new Date().toISOString() }
     writeFileSync(CACHE, JSON.stringify(cache, null, 1))
     rmSync(brut, { recursive: true, force: true }) // l'export brut est très lourd : on ne le garde pas
     faites++
-    console.log(`     ✅ ${(poids / 1048576).toFixed(1)} Mo, ${r.triangles.toLocaleString('fr-FR')} triangles, ${r.textures} textures (${Math.round((Date.now() - debut) / 1000)} s)`)
+    console.log(`     ✅ normale ${(poids / 1048576).toFixed(1)} Mo (${r.triangles.toLocaleString('fr-FR')} triangles), detaillee ${(poidsHd / 1048576).toFixed(1)} Mo (${rHd.triangles.toLocaleString('fr-FR')} triangles) en ${Math.round((Date.now() - debut) / 1000)} s`)
   } catch (e) {
     ratees.push(`${nomLisible(id)} : ${e.message}`)
     console.log(`     ❌ ${nomLisible(id)} ratee : ${e.message}`)
@@ -246,7 +263,8 @@ for (const [k, id] of maps.entries()) {
 // La liste pour le site : seulement les maps dont le .glb existe.
 const liste = Object.entries(cache)
   .filter(([id]) => existsSync(path.join(SORTIE, id + '.glb')))
-  .map(([id, c]) => ({ id, nom: c.nom, fichier: c.fichier, poids: c.poids, triangles: c.triangles, textures: c.textures, bornes: c.bornes }))
+  .map(([id, c]) => ({ id, nom: c.nom, fichier: c.fichier, poids: c.poids, triangles: c.triangles, textures: c.textures, bornes: c.bornes,
+    ...(c.fichierHd && existsSync(path.join(SORTIE, c.fichierHd)) ? { fichierHd: c.fichierHd, poidsHd: c.poidsHd } : {}) }))
   .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
 writeFileSync(FICHIER_RETRAITS, JSON.stringify(retraits, null, 1))
 mkdirSync(SORTIE, { recursive: true })
