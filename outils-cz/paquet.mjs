@@ -30,6 +30,8 @@ const SORTIE = path.resolve(args.sortie ?? 'C:/CounterZone-3D/a-envoyer/dossier'
 // Counter Zone : les maps 3D (build-maps-3d.mjs), rangées à part : <site>/modeles-3d/maps/<map>.glb + maps-3d.json.
 const MAPS = path.join(WEB, 'extracted', 'maps')
 const AVEC_MAPS = existsSync(path.join(MAPS, 'maps-3d.json'))
+/** Ce que le logiciel a retiré de chaque map (pour vérifier qu'aucun sol ne manque). */
+const RETRAITS = path.join(WEB, '..', 'work', 'maps-3d', 'maps-3d-retraits.json')
 /** Copie les maps dans le dossier pour le site (et dans les nouveautés si elles ont été faites pendant ce lancement). */
 function maps(site, nouv) {
   if (!AVEC_MAPS) return
@@ -55,6 +57,7 @@ if (!existsSync(path.join(VIEWER, 'index.json'))) {
     rmSync(SORTIE0, { recursive: true, force: true })
     mkdirSync(path.join(SORTIE0, 'rapport'), { recursive: true })
     cpSync(path.join(MAPS, 'maps-3d.json'), path.join(SORTIE0, 'rapport', 'maps-3d.json'))
+    if (existsSync(RETRAITS)) cpSync(RETRAITS, path.join(SORTIE0, 'rapport', 'maps-3d-retraits.json'))
     if (args.site) {
       const SITE0 = path.resolve(String(args.site)), NOUV0 = args.nouveautes ? path.resolve(String(args.nouveautes)) : null
       rmSync(SITE0, { recursive: true, force: true }); if (NOUV0) rmSync(NOUV0, { recursive: true, force: true })
@@ -163,6 +166,7 @@ console.log(`  => ${Object.keys(controle).length} objets, ${nbSkins} skins, ${nb
 console.log('')
 
 if (AVEC_MAPS) copier(path.join(MAPS, 'maps-3d.json'), path.join(SORTIE, 'rapport', 'maps-3d.json'))
+if (AVEC_MAPS && existsSync(RETRAITS)) copier(RETRAITS, path.join(SORTIE, 'rapport', 'maps-3d-retraits.json'))
 console.log(`Rapport : ${fichiers} fichiers, ${(octets / 1048576).toFixed(1)} Mo dans ${SORTIE}`)
 
 // 4. Le dossier pour le site : tout, sans les .png qui ont leur .webp.

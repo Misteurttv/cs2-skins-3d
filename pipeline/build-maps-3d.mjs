@@ -23,13 +23,19 @@ import { EXTRACTED, SOURCE, WEB, insideRoot, parseArgs } from './lib/paths.mjs'
 import { cwebp } from './lib/webp.mjs'
 
 /** Changer ce nombre refait toutes les maps (quand la façon de les alléger change). */
-const VERSION = 4 // 2 : formes plus simples · 3 : sans arbres · 4 : tri par matière (les sols et murs du monde restent)
+const VERSION = 5 // 2 : formes plus simples · 3 : sans arbres · 4 : tri par matière · 5 : sols et eau gardés, décor flottant retiré
 /** Côté le plus long d'une texture, en pixels. */
 const TEXTURE_MAX = 512
 /** Un objet plus petit que cette part de la map (diagonale) est retiré : bouteilles, déchets, petits câbles… */
 const PETIT = 0.01
 /** Ce qu'on ne garde pas, d'après le nom de l'objet ou de son matériau. */
-const INUTILE = /(^|[\/_.\s-])(sky|skybox|toolsnodraw|nodraw|tools|clip|trigger|playerclip|invisible|blocklight|occluder|foliage|grass|ivy|leaves|leaf|bush(es)?|weeds?|trees?|palms?|palmtree|plants?|branch(es)?|bark|shrubs?|hedges?|vegetation|vines?|flowers?|cactus|bamboo|potted|decals?|overlay|graffiti|trash|debris|litter|cables?|wires?|rope|fx|particles?)([\/_.\s-]|\d|$)/i
+// Volontairement court : des SOLS s'appellent parfois « debris », « decal », « trash »… (béton avec débris, etc.).
+// Le reste (végétation, fumée, décalques) est reconnu par le type de matière du jeu, plus fiable.
+const INUTILE = /(^|[\/_.\s-])(sky|skybox|toolsnodraw|nodraw|tools|clip|trigger|playerclip|invisible|blocklight|occluder|trees?|palms?|palmtree|bushes|shrubs?|hedges?|potted)([\/_.\s-]|\d|$)/i
+/** L'eau n'est jamais retirée (le site la peint en bleu). */
+const EAU = /(water|puddle|river|lake|ocean|pond|flood)/i
+/** Maps qu'on ne fabrique pas (décor flottant, illisible en 3D). */
+const EXCLUES = new Set(['de_eldorado'])
 
 /** Types de matières du jeu qu'on ne garde pas : végétation, fumée et effets, murs invisibles et outils, ciel, décalques. */
 const SHADERS_INUTILES = /(foliage|effects|black_unlit|tools|sky|decal|overlay|spritecard|particle|projected)/i
@@ -51,6 +57,7 @@ function listerMaps() {
     // Sans les versions « Night » : sans l'éclairage du jeu, elles sont identiques aux versions de jour.
     .filter((f) => /^(de|cs|ar)_[a-z0-9_]+\.vpk$/i.test(f) && !/_(vanity|skybox|night|\d{3}|dir)\.vpk$/i.test(f))
     .map((f) => f.replace(/\.vpk$/i, '').toLowerCase())
+    .filter((id) => !EXCLUES.has(id))
     .filter((id) => !FILTRE || id.includes(FILTRE))
     .sort()
 }
@@ -93,24 +100,56 @@ async function alleger(id, gltf, sortie) {
   const scene = root.getDefaultScene() ?? root.listScenes()[0]
   if (!scene) throw new Error('map vide')
 
-  // 1. Ce qui ne sert pas, retiré MATIÈRE PAR MATIÈRE : un gros morceau du monde (sol, rue, murs) mélange plein de
-  //    matières ; on n'enlève que celles en trop, jamais le morceau entier (sinon les sols disparaissent).
-  //    Le jeu dit lui-même le type de chaque matière (son « shader ») : c'est le tri le plus fiable.
-  let retires = 0
+  // Ce qui est retiré, et pourquoi (écrit dans le rapport : si un sol manque, on voit tout de suite pourquoi).
+  const journal = new Map()
+  const tri = (p) => Math.round((p.getIndices()?.getCount() ?? p.getAttribute('POSITION')?.getCount() ?? 0) / 3)
+  const noter = (raison, nom, n) => { const k = `${raison} : ${nom || '?'}`; journal.set(k, (journal.get(k) ?? 0) + n) }
   const shader = (m) => String(m?.getExtras()?.vmat?.ShaderName ?? '')
-  const inutile = (m) => !m ? false : SHADERS_INUTILES.test(shader(m)) || INUTILE.test(m.getName() ?? '') || INUTILE.test(String(m.getExtras()?.vmat?.Name ?? ''))
-  for (const m of root.listMeshes()) for (const p of m.listPrimitives()) if (inutile(p.getMaterial())) { p.dispose(); retires++ }
-  // Le ciel (et son décor lointain) : seulement d'après le nom de l'objet lui-même.
-  for (const n of root.listNodes()) if (/(^|[^a-z])(sky|skybox)([^a-z]|$)/i.test(`${n.getName()} ${n.getMesh()?.getName() ?? ''}`)) { n.dispose(); retires++ }
+  const nomMat = (m) => `${m?.getName() ?? ''} ${m?.getExtras()?.vmat?.Name ?? ''}`
+  const estEau = (m) => !!m && (EAU.test(shader(m)) || EAU.test(nomMat(m)))
+  let retires = 0
 
-  // 2. Les petits objets, par rapport à la taille de la map.
+  // 1. Ce qui ne sert pas, retiré MATIÈRE PAR MATIÈRE : un gros morceau du monde (sol, rue, murs) mélange plein de
+  //    matières ; on n'enlève que celles en trop, jamais le morceau entier. Le type de matière du jeu (son « shader »)
+  //    dit lui-même ce qui est végétation, fumée, mur invisible, ciel ou décalque.
+  for (const m of root.listMeshes()) for (const p of m.listPrimitives()) {
+    const mat = p.getMaterial()
+    if (!mat || estEau(mat)) continue
+    const raison = SHADERS_INUTILES.test(shader(mat)) ? `type ${shader(mat).replace(/\.vfx$/, '')}` : INUTILE.test(nomMat(mat)) ? 'nom' : null
+    if (raison) { noter(raison, mat.getName(), tri(p)); p.dispose(); retires++ }
+  }
+  // Le ciel : d'après le nom de l'objet lui-même.
+  for (const n of root.listNodes()) if (/(^|[^a-z])(sky|skybox)([^a-z]|$)/i.test(`${n.getName()} ${n.getMesh()?.getName() ?? ''}`)) {
+    for (const p of n.getMesh()?.listPrimitives() ?? []) noter('ciel', p.getMaterial()?.getName(), tri(p))
+    n.dispose(); retires++
+  }
+
+  // 2. La « vraie » map : la zone où se trouvent presque tous les objets (le décor lointain et le ciel 3D, souvent
+  //    perdus loin dans les airs, ne comptent pas). Sert à retirer le décor flottant et à juger ce qui est petit.
+  const objets = root.listNodes().filter((n) => n.getMesh() && !n.listChildren().length).map((n) => ({ n, b: getBounds(n) }))
+    .filter((o) => o.b.min.every(Number.isFinite))
+  if (!objets.length) throw new Error('map sans forme')
+  const centre = (o, k) => (o.b.min[k] + o.b.max[k]) / 2
+  const quantile = (k, q) => { const v = objets.map((o) => centre(o, k)).sort((a, b) => a - b); return v[Math.min(v.length - 1, Math.floor(q * (v.length - 1)))] }
+  const coeur = { min: [0, 1, 2].map((k) => quantile(k, 0.02)), max: [0, 1, 2].map((k) => quantile(k, 0.98)) }
+  const tailleCoeur = [0, 1, 2].map((k) => Math.max(coeur.max[k] - coeur.min[k], 1e-6))
   const diag = (b) => Math.hypot(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2])
-  const tailleMap = diag(getBounds(scene))
-  if (!Number.isFinite(tailleMap) || tailleMap <= 0) throw new Error('map sans forme')
-  for (const n of root.listNodes()) {
-    if (!n.getMesh() || n.listChildren().length) continue
-    const d = diag(getBounds(n))
-    if (Number.isFinite(d) && d < tailleMap * PETIT) { n.dispose(); retires++ }
+  const tailleMap = Math.hypot(...tailleCoeur)
+  for (const o of objets) {
+    // Décor flottant : entièrement en dehors de la zone de la map (avec une marge d'un tiers de chaque côté).
+    const dehors = [0, 1, 2].some((k) => o.b.max[k] < coeur.min[k] - tailleCoeur[k] / 3 || o.b.min[k] > coeur.max[k] + tailleCoeur[k] / 3)
+    const mats = o.n.getMesh().listPrimitives()
+    if (dehors && !mats.some((p) => estEau(p.getMaterial()))) {
+      for (const p of mats) noter('décor loin de la map', p.getMaterial()?.getName(), tri(p))
+      o.n.dispose(); retires++; continue
+    }
+    // Petits objets (bouteilles, déchets…). Jamais ce qui est plat et horizontal (un bout de sol, un trottoir) ni l'eau.
+    const t = [0, 1, 2].map((k) => o.b.max[k] - o.b.min[k]), large = Math.max(t[0], t[2])
+    const plat = t[1] < large * 0.25 && large > tailleMap * 0.003
+    if (!plat && diag(o.b) < tailleMap * PETIT && !mats.some((p) => estEau(p.getMaterial()))) {
+      for (const p of mats) noter('petit objet', p.getMaterial()?.getName(), tri(p))
+      o.n.dispose(); retires++
+    }
   }
 
   const bornes = getBounds(scene) // avant le regroupement des objets identiques (que getBounds ne voit pas)
@@ -155,7 +194,8 @@ async function alleger(id, gltf, sortie) {
 
   let triangles = 0
   for (const m of root.listMeshes()) for (const p of m.listPrimitives()) triangles += Math.round((p.getIndices()?.getCount() ?? p.getAttribute('POSITION')?.getCount() ?? 0) / 3)
-  return { retires, triangles, textures: root.listTextures().length, bornes: { min: bornes.min.map((x) => +x.toFixed(2)), max: bornes.max.map((x) => +x.toFixed(2)) } }
+  const detail = [...journal].sort((a, b) => b[1] - a[1]).slice(0, 80).map(([k, n]) => `${n} triangles · ${k}`)
+  return { detail, retires, triangles, textures: root.listTextures().length, bornes: { min: bornes.min.map((x) => +x.toFixed(2)), max: bornes.max.map((x) => +x.toFixed(2)) } }
 }
 
 // ── Lancement ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -167,6 +207,12 @@ let cache = {}
 try { cache = JSON.parse(readFileSync(CACHE, 'utf8')) } catch { /* premier lancement */ }
 const outil = existsSync(TOOL) ? statSync(TOOL).mtimeMs : 0
 const ratees = []
+/** Ce qui a été retiré de chaque map (pour le rapport). */
+const FICHIER_RETRAITS = path.join(TRAVAIL, 'maps-3d-retraits.json')
+let retraits = {}
+try { retraits = JSON.parse(readFileSync(FICHIER_RETRAITS, 'utf8')) } catch { /* premier lancement */ }
+// Maps exclues : leur ancien fichier est supprimé.
+for (const id of EXCLUES) { rmSync(path.join(SORTIE, id + '.glb'), { force: true }); delete cache[id]; delete retraits[id] }
 let faites = 0
 for (const [k, id] of maps.entries()) {
   const pct = Math.floor((k / maps.length) * 100)
@@ -184,7 +230,9 @@ for (const [k, id] of maps.entries()) {
     runTool(['map', '--vpk', vpk, '--out', brut])
     const r = await alleger(id, path.join(brut, id + '.gltf'), glb)
     const poids = statSync(glb).size
-    cache[id] = { cle, nom: nomLisible(id), fichier: `${id}.glb`, poids, ...r, le: new Date().toISOString() }
+    const { detail, ...chiffres } = r
+    retraits[id] = detail
+    cache[id] = { cle, nom: nomLisible(id), fichier: `${id}.glb`, poids, ...chiffres, le: new Date().toISOString() }
     writeFileSync(CACHE, JSON.stringify(cache, null, 1))
     rmSync(brut, { recursive: true, force: true }) // l'export brut est très lourd : on ne le garde pas
     faites++
@@ -200,6 +248,7 @@ const liste = Object.entries(cache)
   .filter(([id]) => existsSync(path.join(SORTIE, id + '.glb')))
   .map(([id, c]) => ({ id, nom: c.nom, fichier: c.fichier, poids: c.poids, triangles: c.triangles, textures: c.textures, bornes: c.bornes }))
   .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
+writeFileSync(FICHIER_RETRAITS, JSON.stringify(retraits, null, 1))
 mkdirSync(SORTIE, { recursive: true })
 writeFileSync(insideRoot(EXTRACTED, path.join(SORTIE, 'maps-3d.json')), JSON.stringify({ maps: liste }))
 console.log(`  ⏳ [100 %] maps 3D : ${faites} fabriquee(s), ${liste.length} au total${ratees.length ? `, ${ratees.length} ratee(s)` : ''}`)
