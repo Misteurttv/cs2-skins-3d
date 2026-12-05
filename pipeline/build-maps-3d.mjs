@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import path from 'node:path'
 import { NodeIO, Primitive } from '@gltf-transform/core'
 import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions'
-import { dedup, getBounds, instance, meshopt, prune, simplifyPrimitive, weld } from '@gltf-transform/functions'
+import { cloneDocument, dedup, getBounds, instance, meshopt, prune, simplifyPrimitive, weld } from '@gltf-transform/functions'
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer'
 import { TOOL, runTool } from './lib/extract.mjs'
 import { EXTRACTED, SOURCE, WEB, insideRoot, parseArgs } from './lib/paths.mjs'
@@ -223,9 +223,18 @@ async function alleger(id, gltf, sortie, N) {
   for (const x of [...root.listMaterials(), ...root.listNodes(), ...root.listMeshes()]) x.setExtras({})
 
   // 5. Compression des formes et un seul fichier .glb.
-  await doc.transform(meshopt({ encoder: MeshoptEncoder, level: 'medium' }))
+  // Filet de sécurité : si la compression plante encore sur un morceau bizarre, la map est gardée sans cette
+  // compression (fichier plus lourd) au lieu d'être perdue.
   mkdirSync(path.dirname(sortie), { recursive: true })
-  await io.write(sortie, doc)
+  const avant = cloneDocument(doc)
+  try {
+    await doc.transform(meshopt({ encoder: MeshoptEncoder, level: 'medium' }))
+    await io.write(sortie, doc)
+  } catch (e) {
+    console.log(`     compression des formes impossible (${e.message}) : map gardee sans cette compression`)
+    for (const x of avant.getRoot().listExtensionsUsed()) if (x.extensionName === 'EXT_meshopt_compression') x.dispose()
+    await io.write(sortie, avant)
+  }
   rmSync(tmp, { recursive: true, force: true })
 
   let triangles = 0
