@@ -23,13 +23,16 @@ import { EXTRACTED, SOURCE, WEB, insideRoot, parseArgs } from './lib/paths.mjs'
 import { cwebp } from './lib/webp.mjs'
 
 /** Changer ce nombre refait toutes les maps (quand la façon de les alléger change). */
-const VERSION = 3 // 2 : formes 4 fois plus simples, petits objets, textures manquantes · 3 : sans arbres ni plantes
+const VERSION = 4 // 2 : formes plus simples · 3 : sans arbres · 4 : tri par matière (les sols et murs du monde restent)
 /** Côté le plus long d'une texture, en pixels. */
 const TEXTURE_MAX = 512
 /** Un objet plus petit que cette part de la map (diagonale) est retiré : bouteilles, déchets, petits câbles… */
 const PETIT = 0.01
 /** Ce qu'on ne garde pas, d'après le nom de l'objet ou de son matériau. */
 const INUTILE = /(^|[\/_.\s-])(sky|skybox|toolsnodraw|nodraw|tools|clip|trigger|playerclip|invisible|blocklight|occluder|foliage|grass|ivy|leaves|leaf|bush(es)?|weeds?|trees?|palms?|palmtree|plants?|branch(es)?|bark|shrubs?|hedges?|vegetation|vines?|flowers?|cactus|bamboo|potted|decals?|overlay|graffiti|trash|debris|litter|cables?|wires?|rope|fx|particles?)([\/_.\s-]|\d|$)/i
+
+/** Types de matières du jeu qu'on ne garde pas : végétation, fumée et effets, murs invisibles et outils, ciel, décalques. */
+const SHADERS_INUTILES = /(foliage|effects|black_unlit|tools|sky|decal|overlay|spritecard|particle|projected)/i
 
 const args = parseArgs(process.argv.slice(2))
 const FILTRE = args.map ? String(args.map).toLowerCase().trim() : null
@@ -90,14 +93,15 @@ async function alleger(id, gltf, sortie) {
   const scene = root.getDefaultScene() ?? root.listScenes()[0]
   if (!scene) throw new Error('map vide')
 
-  // 1. Le ciel, les outils invisibles, la végétation, les décalques : retirés d'après leur nom.
+  // 1. Ce qui ne sert pas, retiré MATIÈRE PAR MATIÈRE : un gros morceau du monde (sol, rue, murs) mélange plein de
+  //    matières ; on n'enlève que celles en trop, jamais le morceau entier (sinon les sols disparaissent).
+  //    Le jeu dit lui-même le type de chaque matière (son « shader ») : c'est le tri le plus fiable.
   let retires = 0
-  const nomDe = (n) => [n.getName(), n.getMesh()?.getName(), ...(n.getMesh()?.listPrimitives().map((p) => p.getMaterial()?.getName()) ?? [])].filter(Boolean).join(' ')
-  for (const n of root.listNodes()) {
-    if (INUTILE.test(nomDe(n))) { n.dispose(); retires++ }
-  }
-  // Les primitives dont le matériau est inutile, dans des objets qu'on garde.
-  for (const m of root.listMeshes()) for (const p of m.listPrimitives()) if (INUTILE.test(p.getMaterial()?.getName() ?? '')) { p.dispose(); retires++ }
+  const shader = (m) => String(m?.getExtras()?.vmat?.ShaderName ?? '')
+  const inutile = (m) => !m ? false : SHADERS_INUTILES.test(shader(m)) || INUTILE.test(m.getName() ?? '') || INUTILE.test(String(m.getExtras()?.vmat?.Name ?? ''))
+  for (const m of root.listMeshes()) for (const p of m.listPrimitives()) if (inutile(p.getMaterial())) { p.dispose(); retires++ }
+  // Le ciel (et son décor lointain) : seulement d'après le nom de l'objet lui-même.
+  for (const n of root.listNodes()) if (/(^|[^a-z])(sky|skybox)([^a-z]|$)/i.test(`${n.getName()} ${n.getMesh()?.getName() ?? ''}`)) { n.dispose(); retires++ }
 
   // 2. Les petits objets, par rapport à la taille de la map.
   const diag = (b) => Math.hypot(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2])
@@ -137,6 +141,9 @@ async function alleger(id, gltf, sortie) {
     t.setImage(readFileSync(fin)).setMimeType('image/webp').setURI(`${t.getName() || 'tex' + i}.webp`)
   }
   if (textures.length) doc.createExtension(EXTTextureWebP).setRequired(true)
+
+  // Les notes du jeu sur chaque matière ne servent plus : on les retire (moins de poids).
+  for (const x of [...root.listMaterials(), ...root.listNodes(), ...root.listMeshes()]) x.setExtras({})
 
   // 5. Compression des formes et un seul fichier .glb.
   await doc.transform(meshopt({ encoder: MeshoptEncoder, level: 'medium' }))
