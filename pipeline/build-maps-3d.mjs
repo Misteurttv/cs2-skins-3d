@@ -165,6 +165,20 @@ async function alleger(id, gltf, sortie, N) {
     mat.setMetallicFactor(0).setRoughnessFactor(1)
   }
   await doc.transform(prune(), dedup(), instance({ min: 3 }), weld())
+  // Morceaux mal formés (le nombre de points n'est pas un multiple de 3) : la compression plante dessus
+  // (« Assertion failed », vu sur Baggage). Les 1 ou 2 points en trop ne forment aucun triangle : on les retire.
+  let repares = 0
+  for (const m of root.listMeshes()) for (const p of m.listPrimitives()) {
+    if (p.getMode() !== Primitive.Mode.TRIANGLES) continue
+    const idx = p.getIndices(); if (!idx) continue
+    const n = idx.getCount(), bon = n - (n % 3)
+    if (bon === n) continue
+    repares++
+    if (!bon) { p.dispose(); continue }
+    const a = idx.getArray(), neuf = doc.createAccessor().setType('SCALAR').setArray(a.slice(0, bon)).setBuffer(idx.getBuffer())
+    p.setIndices(neuf)
+  }
+  if (repares) { console.log(`     ${repares} morceau(x) mal forme(s) repare(s)`); await doc.transform(prune()) }
   // Simplification des objets décoratifs seulement : les murs et sols du monde (« meshset ») sont déjà simples dans le
   // jeu et restent tels quels. Bords bloqués : deux morceaux qui se touchent restent collés (pas de fente dans un mur).
   const monde = new Set()
