@@ -22,6 +22,7 @@ import { parseKv1, parseLocalization } from './lib/kv1.mjs'
 import { filterGlb } from './lib/glb.mjs'
 import { boneHash, parseKv3 } from './lib/kv3.mjs'
 import { EXTRACTED, GAME_ROOT, VIEWER_DATA, insideRoot, parseArgs } from './lib/paths.mjs'
+import { animationsEnMain, clipsCouteau, clipsDans as clipsDuDossier, clipsGants } from './lib/animations.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const args = parseArgs(process.argv.slice(2))
@@ -148,12 +149,14 @@ if (CATS) {
   if (ARME && !guns.some(armeVoulue)) throw new Error(`aucune arme ne correspond a « ${args.arme} »`)
   if (ARME) console.log(`armes choisies : ${guns.filter(armeVoulue).map((g) => tr(g.def.item_name)).join(', ')}`)
   guns = guns.map((g) => armeVoulue(g) ? g : { ...g, kits: g.kits.filter((k) => dejaKit.has(`${g.def.name}|${k.name}`)) }).filter((g) => g.kits.length)
-  if (!demande('couteaux') && !dejaFaits.has('couteaux')) knives = []
-  if (!demande('gants') && !dejaFaits.has('gants')) gloves = []
-  if (!demande('agents') && !dejaFaits.has('agents')) agents = []
+  // Counter Zone : « animations » (le couteau en main) a besoin des couteaux, des gants et des bras des agents.
+  if (!demande('couteaux') && !demande('animations') && !dejaFaits.has('couteaux')) knives = []
+  if (!demande('gants') && !demande('animations') && !dejaFaits.has('gants')) gloves = []
+  if (!demande('agents') && !demande('animations') && !dejaFaits.has('agents')) agents = []
 }
 const faitsApres = new Set(dejaFaits)
-if (!args['guns-only'] && !only) for (const c of ['armes', 'couteaux', 'gants', 'agents', 'bibliotheque', 'charms']) if (!ARME && demande(c)) faitsApres.add(c)
+if (!args['guns-only'] && !only) for (const c of ['armes', 'couteaux', 'gants', 'agents', 'bibliotheque', 'charms', 'animations']) if (!ARME && demande(c)) faitsApres.add(c)
+if (!args['guns-only'] && !only && !ARME && CATS?.has('animations')) for (const c of ['couteaux', 'gants', 'agents']) faitsApres.add(c)
 if (args['guns-only'] && !only) faitsApres.add('armes')
 
 // ── Counter Zone : la bibliothèque des stickers, patchs et porte-clés (leurs images officielles, lues dans le jeu) ──
@@ -204,6 +207,11 @@ const ATTACK_CLIPS = ['light_miss1', 'light_miss2', 'heavy_miss1']
  * idle_<x>), the first inspect (lookat01_<x>) and the swings (ATTACK_CLIPS).
  */
 const firstPerson = {}
+/** Counter Zone : toutes les animations « en main » du jeu (animation/anims/viewmodel/…), pour chercher les clips par nom. */
+const VM_CLIPS = animationsEnMain(FILES)
+const clipsDans = (dir) => clipsDuDossier(VM_CLIPS, dir)
+/** Le diagnostic des animations (firstperson/animations-diagnostic.json) : ce qui existe et ce qui a été pris. */
+const diagAnims = { couteaux: {}, gants: { candidats: [], pris: null } }
 for (const { def } of knives) {
   const folder = path.posix.basename(path.posix.dirname(def.model_player))
   const suffix = folder.replace(/^knife_/, '')
@@ -214,10 +222,24 @@ for (const { def } of knives) {
   if (!idle) { fail(def.name, null, 'clips', `no idle clip in ${dir}`); continue }
   const attacks = ATTACK_CLIPS.filter((a) => has(`${a}_${suffix}`)).map((name) => ({ name, clip: `${name}_${suffix}` }))
   for (const a of ATTACK_CLIPS) if (!attacks.some((x) => x.name === a)) fail(def.name, null, 'clips', `no ${a} clip in ${dir}`)
-  firstPerson[def.name] = { dir, idle, inspect, attacks }
+  // Counter Zone : la sortie du couteau (draw / deploy) et les inspects rares (lookat02, lookat03… : en jeu, parfois à la place du 1er).
+  const noms = clipsDans(dir)
+  const { sortie: draw, rares } = clipsCouteau(noms, suffix, inspect)
+  diagAnims.couteaux[def.name] = { dossier: dir, clips: noms, pris: { repos: idle, inspect: inspect ?? null, sortie: draw, inspectsRares: rares, coups: attacks.map((a) => a.clip) } }
+  firstPerson[def.name] = { dir, idle, inspect, attacks, draw, rares }
 }
+// Counter Zone : l'inspect des gants (les bras se lèvent pour regarder les gants, l'arme rangée) : la visionneuse le joue
+// déjà si firstperson/inspect/gloves_deploy.json et gloves_anim.json existent. Cherché par nom dans les animations en
+// main du jeu ; s'il n'est pas trouvé, rien ne casse et le diagnostic liste les clips de gants pour le régler.
+const { candidats: gantsCandidats, sortie: gantsSortie, regard: gantsRegard } = clipsGants(VM_CLIPS)
+diagAnims.gants.candidats = gantsCandidats
+let gloveClips = (gloves.length || knives.length) && gantsSortie && gantsRegard ? { gloves_deploy: gantsSortie + '.vnmclip', gloves_anim: gantsRegard + '.vnmclip' } : null
+diagAnims.gants.pris = gloveClips
 const clipPath = (item, clip) => `${firstPerson[item].dir}${clip}.vnmclip`
-const clips = Object.entries(firstPerson).flatMap(([item, c]) => [c.idle, c.inspect, ...c.attacks.map((a) => a.clip)].filter(Boolean).map((x) => clipPath(item, x)))
+const clips = [
+  ...Object.entries(firstPerson).flatMap(([item, c]) => [c.idle, c.inspect, c.draw, ...c.rares, ...c.attacks.map((a) => a.clip)].filter(Boolean).map((x) => clipPath(item, x))),
+  ...Object.values(gloveClips ?? {}),
+]
 const kvFiles = new Map()
 /** Loads KV3 files; returns the ones that failed, with their errors. */
 const loadKv = (paths, round) => {
@@ -252,10 +274,18 @@ if (FAIRE_CHARMS) console.log(`charms : ${charmDefs.length} modeles 3D`)
     ...clips.map((c) => ({ kind: 'clip', path: c, out: workFile(c, '.json') })),
   ], path.join(WORK, 'jobs-1'))
   for (const [p, e] of r) if (e.error) bad.set(p, e.error)
+  if (gloveClips && Object.values(gloveClips).some((p) => bad.has(p))) {
+    for (const p of Object.values(gloveClips)) if (bad.has(p)) fail('gants', null, 'clips', `${p}: ${bad.get(p)}`)
+    gloveClips = null
+    diagAnims.gants.pris = null
+  }
   for (const [item, c] of Object.entries(firstPerson)) {
     const clip = [c.idle, c.inspect].filter(Boolean).map((x) => clipPath(item, x)).find((p) => bad.has(p))
     if (clip) { fail(item, null, 'clips', `${clip}: ${bad.get(clip)}`); delete firstPerson[item]; continue }
     // A swing that can't be decoded is left out; the knife keeps the others.
+    // Counter Zone : une sortie ou un inspect rare illisible est laissé de côté ; le couteau garde le reste.
+    if (c.draw && bad.has(clipPath(item, c.draw))) { fail(item, null, 'clips', `${clipPath(item, c.draw)}: ${bad.get(clipPath(item, c.draw))}`); c.draw = null }
+    c.rares = c.rares.filter((r) => { const p = clipPath(item, r); if (bad.has(p)) fail(item, null, 'clips', `${p}: ${bad.get(p)}`); return !bad.has(p) })
     c.attacks = c.attacks.filter((a) => {
       const p = clipPath(item, a.clip)
       if (bad.has(p)) fail(item, null, 'clips', `${p}: ${bad.get(p)}`)
@@ -836,7 +866,7 @@ for (const a of agents) {
 written.push(writeJson('agents.json', agentIndex))
 
 // First person: the knife's pose (its idle's first frame), its inspect, its own skeleton and bind, and the glove skeletons.
-const fp = { index: {}, inspect: {}, idle: {}, attack: {} }
+const fp = { index: {}, inspect: {}, idle: {}, attack: {}, draw: {}, rare: {} }
 const weaponSkeletons = {}, weaponBinds = {}
 for (const [item, c] of Object.entries(firstPerson)) {
   const def = itemDef(item)
@@ -880,7 +910,30 @@ for (const [item, c] of Object.entries(firstPerson)) {
     written.push(writeJson(`firstperson/attack/${item}/${a.name}.json`, asClip(clip, a.clip)))
   }
   if (c.attacks.length) fp.attack[item] = c.attacks.map((a) => ({ name: a.name, file: `${item}/${a.name}.json` }))
+  // Counter Zone : la sortie du couteau (firstperson/draw/<couteau>.json) et ses inspects rares (firstperson/inspect/<couteau>--<clip>.json).
+  if (c.draw) {
+    written.push(writeJson(`firstperson/draw/${item}.json`, asClip(readJson(workFile(clipPath(item, c.draw), '.json')), c.draw)))
+    fp.draw[item] = `${item}.json`
+  }
+  if (c.rares.length) {
+    fp.rare[item] = c.rares.map((r) => {
+      written.push(writeJson(`firstperson/inspect/${item}--${r}.json`, asClip(readJson(workFile(clipPath(item, r), '.json')), r)))
+      return `${item}--${r}.json`
+    })
+  }
 }
+// Counter Zone : l'inspect des gants (la visionneuse le lit quand inspect_index.json liste gloves_deploy et gloves_anim).
+if (gloveClips) {
+  for (const [nom, p] of Object.entries(gloveClips)) {
+    const clip = readJson(workFile(p, '.json'))
+    written.push(writeJson(`firstperson/inspect/${nom}.json`, { clip: path.posix.basename(p, '.vnmclip'), duration: clip.duration, frames: clip.frames, viewmodel: { bones: clip.bones, parents: clip.parents, tracks: clip.tracks } }))
+    fp.inspect[nom] = `${nom}.json`
+  }
+}
+written.push(writeJson('firstperson/draw_index.json', fp.draw))
+written.push(writeJson('firstperson/inspect_rare_index.json', fp.rare))
+written.push(writeJson('firstperson/animations-diagnostic.json', diagAnims))
+console.log(`animations en main : ${Object.keys(firstPerson).length} couteaux, ${Object.keys(fp.draw).length} sorties, ${Object.values(fp.rare).flat().length} inspects rares, inspect des gants : ${gloveClips ? 'oui' : 'non trouve'}`)
 written.push(writeJson('firstperson/index.json', fp.index))
 written.push(writeJson('firstperson/inspect_index.json', fp.inspect))
 written.push(writeJson('firstperson/idle_index.json', fp.idle))

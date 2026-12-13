@@ -56,7 +56,12 @@ export function useEmbedCommands(context: Context): void {
           applyOptions({ map: command.map })
           break
         case 'cs3d:inspect':
-          viewer?.inspect()
+          // Counter Zone : { rare: true } joue un inspect rare.
+          if (command.rare) void viewer?.inspectRare()
+          else viewer?.inspect()
+          break
+        case 'cs3d:draw':
+          viewer?.deploy()
           break
         case 'cs3d:inspectGloves':
           if (viewer?.canInspectGloves) viewer.inspectGloves()

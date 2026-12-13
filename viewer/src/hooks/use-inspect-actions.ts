@@ -37,6 +37,9 @@ export function useInspectActions(viewer: SkinViewer | null, selection: Selectio
   }, [onGlovePage, viewer, agent])
 
   useKeyShortcut('f', canInspect, inspect)
+  // Counter Zone : 3 ressort le couteau (son animation de sortie), comme en jeu.
+  const deploy = useCallback(() => viewer?.deploy(), [viewer])
+  useKeyShortcut('3', firstPerson && ready && !!viewer?.canDeploy, deploy)
   useKeyShortcut('g', canInspectGloves, inspectGloves)
   /** Space holds fire like the mouse: a shot on press (not on key repeat), the automatic weapons keep firing until it is released. */
   const canFire = attacks.length > 0

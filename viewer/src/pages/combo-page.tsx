@@ -224,7 +224,12 @@ export function ComboPage() {
           break
         }
         case 'cs3d:inspect':
-          runner.current?.inspect()
+          // Counter Zone : { rare: true } joue un inspect rare.
+          if (command.rare) runner.current?.inspectRare()
+          else runner.current?.inspect()
+          break
+        case 'cs3d:draw':
+          runner.current?.deploy()
           break
         case 'cs3d:attack': {
           const attack = command.attack
@@ -283,6 +288,10 @@ export function ComboPage() {
       } else if (e.code === 'KeyF' && !e.repeat) {
         e.preventDefault()
         runner.current?.inspect()
+      } else if ((e.code === 'Digit3' || e.code === 'Numpad3') && !e.repeat) {
+        // Counter Zone : 3 ressort le couteau, comme en jeu.
+        e.preventDefault()
+        runner.current?.deploy()
       }
     }
     el?.addEventListener('pointerdown', onPointerDown)

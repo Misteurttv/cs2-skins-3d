@@ -14,7 +14,8 @@ export const COMBO_VERSION = 2
 export const COMBO_FEATURES = ['attack', 'map', 'agents', 'input', 'keys', 'first-frame'] as const
 
 /** The knife's actions `cs3d:loaded` lists (those built for the knife drawn), and the swings `cs3d:attack` plays. */
-export type ComboAction = 'inspect' | 'light' | 'heavy'
+/** Counter Zone : + 'rare' (inspects rares) et 'deploy' (sortie du couteau), quand le logiciel les a fabriqués. */
+export type ComboAction = 'inspect' | 'light' | 'heavy' | 'rare' | 'deploy'
 export type ComboAttack = 'light' | 'heavy'
 
 /** The map drawn when the page names none (the viewer's DEFAULT_LIGHTING.map). */

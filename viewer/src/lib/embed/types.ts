@@ -57,7 +57,8 @@ export type EmbedCommand =
   | { type: 'cs3d:load'; target: EmbedTarget; options?: EmbedOptions }
   | { type: 'cs3d:set'; options: EmbedOptions }
   | { type: 'cs3d:setMap'; map: string }
-  | { type: 'cs3d:inspect' }
+  | { type: 'cs3d:inspect'; rare?: boolean }
+  | { type: 'cs3d:draw' }
   | { type: 'cs3d:inspectGloves' }
   | { type: 'cs3d:resetView' }
   | { type: 'cs3d:screenshot'; id?: string }

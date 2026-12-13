@@ -5,7 +5,8 @@ import { isAllowedOrigin, knownParentOrigin, learnParentOrigin, postToParent, wh
 export type ComboCommand =
   /** `map`: one of `cs3d:ready`'s maps; left out, the default map. */
   | { type: 'cs3d:load'; id?: string; combo: ComboInput; view?: ComboView; map?: string }
-  | { type: 'cs3d:inspect'; id?: string }
+  | { type: 'cs3d:inspect'; id?: string; rare?: boolean }
+  | { type: 'cs3d:draw'; id?: string }
   /** Version 2: the knife's light swing (primary attack) or heavy swing (secondary), from its start. */
   | { type: 'cs3d:attack'; id?: string; attack: unknown }
   | { type: 'cs3d:setView'; id?: string; view: ComboView }
@@ -36,7 +37,7 @@ export type ComboEvent =
   /** Reply to `cs3d:capture` (another name than the command's: a page that isn't framed gets its own events). */
   | { type: 'cs3d:captured'; id: string | null; png: Blob; width: number; height: number; coverage: number; combo: NormalizedCombo; release: string | null }
 
-const COMMANDS = new Set(['cs3d:load', 'cs3d:inspect', 'cs3d:attack', 'cs3d:setView', 'cs3d:getState', 'cs3d:capture', 'cs3d:loseContext'])
+const COMMANDS = new Set(['cs3d:load', 'cs3d:inspect', 'cs3d:draw', 'cs3d:attack', 'cs3d:setView', 'cs3d:getState', 'cs3d:capture', 'cs3d:loseContext'])
 
 /** The message as a combo command, or null (not one, or from an origin not on the list: ignored). */
 export function asComboCommand(e: MessageEvent): ComboCommand | null {

@@ -384,3 +384,14 @@ $env:VITE_ASSET_BASE='https://assets.combo.skin'; npm.cmd run build
 npm.cmd run preview              # 5321
 node test/host/serve.mjs         # 5322 and 5323; open http://127.0.0.1:5322/
 ```
+
+## Counter Zone additions
+
+- `cs3d:inspect` takes an optional `rare: true`: plays one of the knife's rare inspects (`lookat02`, `lookat03`…), each in turn.
+  Without it, the inspect is the first one, or a rare one one time in four, as in the game.
+- `cs3d:draw`: plays the knife's draw (its deploy clip) from its start. With `input=game`, the 3 key does the same.
+- `cs3d:loaded`'s `actions` may also list `rare` and `deploy` when the assets have them (`firstperson/inspect_rare_index.json`,
+  `firstperson/draw_index.json`, built by `build.mjs`). A knife is also drawn with its deploy when it is loaded.
+- The glove inspect (`cs3d:inspectGloves`) works when `build.mjs` found the glove clips (`inspect/gloves_deploy.json`,
+  `inspect/gloves_anim.json`); `firstperson/animations-diagnostic.json` lists what was found.
+

@@ -7,7 +7,7 @@
 // sizes the viewer picks from) under the viewer's data. The background is the user's own screenshot, read from
 // C:\cs2-data\reference; like everything under extracted\, it never goes into git.
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readExr, writeExr } from './lib/exr.mjs'
@@ -66,9 +66,30 @@ function forward([pitch, yaw]) {
 
 const round = (a) => a.map((v) => Math.round(v * 1e5) / 1e5)
 
+// Counter Zone : les fonds viennent des captures d'écran posées dans le dossier des références (C:\CounterZone-3D\references) :
+// une capture par map, nommée comme la map (ancient.jpg ou de_ancient.jpg, en JPEG), prise en jeu sans mains, arme ni HUD.
+// Une map n'est prise que si le jeu a sa scène d'inspection (maps/<id>_vanity.vpk). Une map qui rate n'arrête pas les autres.
+const MAPS_CONFIG = { ...(config.maps ?? {}) }
+try {
+  for (const f of readdirSync(REFERENCE)) {
+    const m = /^([a-z0-9_]+?)(?:-background)?\.jpe?g$/i.exec(f)
+    if (!m) continue
+    const base = m[1].toLowerCase()
+    // ancient.jpg → de_ancient, warehouse.jpg → warehouse, office.jpg → cs_office : le 1er nom dont le jeu a la scène.
+    const id = [base, `de_${base}`, `cs_${base}`, `ar_${base}`].find((x) => existsSync(path.join(SOURCE, 'game/csgo/maps', `${x}_vanity.vpk`)))
+    if (!id) { console.log(`fonds : ${f} ignoree (pas de scene d'inspection pour « ${base} » dans le jeu)`); continue }
+    const nom = id.replace(/^(de|cs|ar)_/, '').split('_').map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join(' ')
+    MAPS_CONFIG[id] = { ...(MAPS_CONFIG[id] ?? {}), name: MAPS_CONFIG[id]?.name ?? nom, background: f }
+  }
+} catch { /* pas de dossier de références */ }
+
 const maps = []
 const scenes = []
-for (const [id, map] of Object.entries(config.maps ?? {})) {
+const ratees = []
+for (const [id, map] of Object.entries(MAPS_CONFIG)) {
+ // Pas de capture pour cette map : elle est simplement sautée.
+ if (!map.background || !existsSync(path.join(REFERENCE, path.basename(map.background)))) continue
+ try {
   const vpk = path.join(SOURCE, 'game/csgo/maps', `${id}_vanity.vpk`)
   const dir = path.join(WORK, id)
   const ents = extract([{ kind: 'entities', path: `maps/${id}_vanity/entities/default_ents.vents`, out: path.join(dir, 'default_ents.txt') }], path.join(dir, 'jobs'), vpk)
@@ -95,7 +116,7 @@ for (const [id, map] of Object.entries(config.maps ?? {})) {
 
   // The background: the user's screenshot of the map, taken in game without hands, weapon or HUD; the JPEG as is (a
   // fallback) and WebPs in the widths up to its own.
-  const background = insideRoot(REFERENCE, map.background)
+  const background = insideRoot(REFERENCE, path.join(REFERENCE, path.basename(map.background)))
   if (!existsSync(background)) throw new Error(`${id}: no background at ${background}`)
   copyFileSync(background, out(`backgrounds/${id}.jpg`))
   const shot = jpegSize(readFileSync(background))
@@ -141,7 +162,12 @@ for (const [id, map] of Object.entries(config.maps ?? {})) {
     sky: { brightness: Number(sky.brightnessscale ?? 1), tint: round(nums(sky.tint_color).map((c) => c / 255)) },
   })
   console.log(`${id}: sun ${JSON.stringify(sun)}, exposure ${exposure}, panorama ${panorama.path}`)
+ } catch (e) {
+  ratees.push({ id, erreur: String(e?.message ?? e) })
+  console.warn(`fonds : ${id} mis de cote : ${e?.message ?? e}`)
+ }
 }
+if (ratees.length) writeJson('fonds-ratees.json', ratees)
 
 writeJson('maps.json', maps)
 writeJson('scenes.json', scenes)

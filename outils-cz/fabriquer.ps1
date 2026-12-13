@@ -74,7 +74,7 @@ else {
   if (-not $Choix) {
     Write-Host ''
     Write-Host '  Que veux-tu fabriquer ? (ce qui est deja fait n est pas refait)' -ForegroundColor Cyan
-    Write-Host '    1  TOUT d un coup (armes, couteaux, gants, agents, stickers, patchs, porte-cles, charms 3D, maps 3D)'
+    Write-Host '    1  TOUT d un coup (armes, couteaux, gants, agents, stickers, patchs, porte-cles, charms 3D, maps 3D, animations)'
     Write-Host '    2  Toutes les armes'
     Write-Host '    3  Les couteaux'
     Write-Host '    4  Les gants'
@@ -83,7 +83,8 @@ else {
     Write-Host '    7  Une seule arme (tu tapes son nom, ex. USP)'
     Write-Host '    8  Les charms en 3D (porte-cles a accrocher sur les armes)'
     Write-Host '    9  Les maps en 3D (Mirage, Inferno, Dust 2... allegees pour le site)'
-    do { $Choix = (Read-Host '  Ton choix (1 a 9)').Trim() } while ($Choix -notmatch '^[1-9]$')
+    Write-Host '   10  Les animations en main (couteau en main avec les gants : sortie, inspect, inspects rares, coups, fonds de map)'
+    do { $Choix = (Read-Host '  Ton choix (1 a 10)').Trim() } while ($Choix -notmatch '^([1-9]|10)$')
   }
   switch ($Choix) {
     '1' { $nomChoix = 'TOUT' }
@@ -93,6 +94,7 @@ else {
     '5' { $argsBuild = @('--categories', 'agents'); $nomChoix = 'les agents' }
     '6' { $argsBuild = @('--categories', 'bibliotheque'); $nomChoix = 'stickers, patchs et porte-cles' }
     '8' { $argsBuild = @('--categories', 'charms'); $nomChoix = 'les charms en 3D' }
+    '10' { $argsBuild = @('--categories', 'animations'); $nomChoix = 'les animations en main' }
     '9' {
       $m = (Read-Host '  Toutes les maps : appuie sur Entree. Une seule : tape son nom (ex. mirage)').Trim()
       if ($m) { $argsMaps = @('--map', $m); $nomChoix = "la map : $m" } else { $nomChoix = 'toutes les maps en 3D' }
@@ -232,6 +234,8 @@ Lancer $node @('pipeline\convert-shaders.mjs')
 Ok 'shaders convertis'
 
 $avecMaps = (-not $Test) -and ($Choix -eq '1' -or $Choix -eq '9')
+# Les fonds de map de la vue en main : avec TOUT et avec les animations, à partir des captures du dossier references.
+$avecFonds = (-not $Test) -and ($Choix -eq '1' -or $Choix -eq '10')
 $seulementMaps = (-not $Test) -and $Choix -eq '9'
 if (-not $seulementMaps) {
 Etape 6 'Fabrication des skins en 3D (le plus long : laisse tourner, le pourcentage s affiche)'
@@ -251,6 +255,19 @@ Etape 7 'Compression des textures en WebP'
 Lancer $node @('pipeline\compress.mjs')
 Ok 'textures compressees'
 } else { $env:CZ_DEBUT = [string][DateTimeOffset]::Now.ToUnixTimeMilliseconds() }
+
+if ($avecFonds) {
+  $refs = Join-Path $Racine 'references'
+  New-Item -ItemType Directory -Force -Path $refs | Out-Null
+  $captures = @(Get-ChildItem -Path $refs -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.jpe?g$' })
+  if ($captures.Count) {
+    Etape '7a' "Fonds de map de la vue en main ($($captures.Count) capture(s) dans references)"
+    Lancer $node @('pipeline\build-maps.mjs')
+    Ok 'fonds de map faits (une map qui rate est notee dans fonds-ratees.json, les autres sont gardees)'
+  } else {
+    Write-Host "  Fonds de map : aucune capture dans $refs (mets-y par exemple ancient.jpg, voir le README)" -ForegroundColor DarkYellow
+  }
+}
 
 if ($avecMaps) {
   Etape '7b' 'Maps en 3D (chaque map est exportee puis allegee : quelques minutes par map)'

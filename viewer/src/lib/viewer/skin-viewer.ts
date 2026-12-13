@@ -68,6 +68,10 @@ interface FirstPersonRig {
   attacks: AttackEntry[]
   /** With skin gloves: the arms raising them to look at them (deploy, then the look), the weapon put away. */
   gloveInspect: InspectClip[] | null
+  /** Counter Zone : la sortie du couteau (draw), jouée quand il apparaît et avec la touche 3. */
+  deploy?: InspectClip | null
+  /** Counter Zone : les fichiers des inspects rares (firstperson/inspect/…), chargés la 1re fois qu'ils sont joués. */
+  rares?: string[]
   /** Each skeleton (the agent's, the gloves') with the geometries bound to it. */
   parts: RigPart[]
   weapon: THREE.Object3D | null
@@ -360,7 +364,12 @@ export class SkinViewer {
         .catch(() => null),
       json<Record<string, AttackEntry[]>>(base + 'attack_index.json').then((idx) => sortAttacks(idx[name] ?? [])).catch(() => [] as AttackEntry[]),
     ])
-    const rig: FirstPersonRig = { idle: pose, idleLoop, inspect, attacks, gloveInspect, parts, weapon: null, bind: binds[name] }
+    // Counter Zone : la sortie du couteau et ses inspects rares (logiciel cs2-skins-3d, choix « animations »). Absents : rien ne change.
+    const [deploy, rares] = await Promise.all([
+      json<Record<string, string>>(base + 'draw_index.json').then((idx) => idx[name] ? json<InspectClip>(base + 'draw/' + idx[name]) : null).catch(() => null),
+      json<Record<string, string[]>>(base + 'inspect_rare_index.json').then((idx) => Array.isArray(idx[name]) ? idx[name] : []).catch(() => [] as string[]),
+    ])
+    const rig: FirstPersonRig = { idle: pose, idleLoop, inspect, attacks, gloveInspect, parts, weapon: null, bind: binds[name], deploy, rares }
     const [armsRoot, weapon] = await models
     await this.loader.rigWeapon(item, weapon)
     if (token !== this.loadToken) return
@@ -374,6 +383,8 @@ export class SkinViewer {
     this.fpGlove = glove
     this.patchLayers = patchLayers
     this.enterFirstPerson(armsRoot, weapon)
+    // Counter Zone : comme en jeu, le couteau arrive par son animation de sortie.
+    if (rig.deploy && !this.stillTime) this.deploy()
     await this.attachments.apply()
     await this.setAgentPatches(this.agentPatches)
     this.setSeed(item.seed)
@@ -520,8 +531,51 @@ export class SkinViewer {
   /** Plays the first-person weapon's inspect animation (from the start, if it was already playing). */
   inspect(): void {
     if (!this.fpRig?.inspect) return
+    // Counter Zone : comme en jeu, de temps en temps (1 fois sur 4) un inspect rare à la place, si le couteau en a.
+    if (this.fpRig.rares?.length && Math.random() < 0.25) { void this.inspectRare(); return }
     this.inspectClips = [this.fpRig.inspect]
     if (this.fpRig.weapon) this.fpRig.weapon.visible = true
+    this.inspectStart = performance.now()
+  }
+
+  /** Counter Zone : le couteau a-t-il des inspects rares ? */
+  get canInspectRare(): boolean {
+    return !!this.fpRig?.rares?.length
+  }
+
+  private rareClips = new Map<string, Promise<InspectClip>>()
+  private rareNext = 0
+
+  /** Counter Zone : joue un inspect rare du couteau (chacun à son tour), depuis le début. */
+  async inspectRare(): Promise<void> {
+    const rig = this.fpRig
+    const list = rig?.rares ?? []
+    if (!rig || !list.length) return
+    const file = list[this.rareNext++ % list.length]
+    let clip = this.rareClips.get(file)
+    if (!clip) {
+      clip = json<InspectClip>(this.loader.firstPersonBase + 'inspect/' + file)
+      clip.catch(() => this.rareClips.delete(file))
+      this.rareClips.set(file, clip)
+    }
+    const loaded = await clip.catch(() => null)
+    if (!loaded || this.fpRig !== rig) return
+    this.inspectClips = [loaded]
+    if (rig.weapon) rig.weapon.visible = true
+    this.inspectStart = performance.now()
+  }
+
+  /** Counter Zone : le couteau a-t-il une animation de sortie ? */
+  get canDeploy(): boolean {
+    return !!this.fpRig?.deploy
+  }
+
+  /** Counter Zone : ressort le couteau (son animation de sortie, comme la touche 3 en jeu). */
+  deploy(): void {
+    const rig = this.fpRig
+    if (!rig?.deploy) return
+    this.inspectClips = [rig.deploy]
+    if (rig.weapon) rig.weapon.visible = true
     this.inspectStart = performance.now()
   }
 

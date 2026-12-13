@@ -4,7 +4,7 @@ import type { GloveItem, Item } from '@/lib/data/items'
 import { loadCounts, onLoadProgress, resetLoadProgress } from '@/lib/load-progress'
 import { SkinViewer } from '@/lib/viewer/skin-viewer'
 import { DEFAULT_LIGHTING, DEFAULT_VIEWMODEL } from '@/lib/viewer/viewer-options'
-import { comboKey, type ComboErrorCode, type ComboView, type ResolvedCombo, type ResolvedFinish } from './combo'
+import { comboKey, type ComboAction, type ComboErrorCode, type ComboView, type ResolvedCombo, type ResolvedFinish } from './combo'
 
 /** What the embed draws: a combo, in a view, on a map. */
 export interface ComboScene { combo: ResolvedCombo; view: ComboView; map: string }
@@ -161,10 +161,14 @@ export class ComboRunner {
 
   inspect(): void { this.viewer?.inspect() }
 
-  /** The knife's actions built for the combo drawn: its inspect and swings (none outside first person). */
-  get actions(): ('inspect' | 'light' | 'heavy')[] {
+  /** Counter Zone : un inspect rare (s'il y en a), et la sortie du couteau. */
+  inspectRare(): void { void this.viewer?.inspectRare() }
+  deploy(): void { this.viewer?.deploy() }
+
+  /** The knife's actions built for the combo drawn: its inspect and swings (none outside first person), + Counter Zone : rare, deploy. */
+  get actions(): ComboAction[] {
     const v = this.viewer
-    return v ? [...(v.canInspect ? ['inspect' as const] : []), ...v.swings] : []
+    return v ? [...(v.canInspect ? ['inspect' as const] : []), ...v.swings, ...(v.canInspectRare ? ['rare' as const] : []), ...(v.canDeploy ? ['deploy' as const] : [])] : []
   }
 
   /** The swings the first-person knife has (`light`, `heavy`). */

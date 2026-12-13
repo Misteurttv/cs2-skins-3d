@@ -23,6 +23,11 @@ Aucun compte, aucun mot de passe, aucune clé. Le jeu est seulement **lu**, jama
       allégée pour un site web : sans le ciel, les murs invisibles, la végétation et les petits objets, formes simplifiées,
       seulement la couleur des textures (WebP 512 px), le tout compressé (meshopt). Résultat dans
       `a-envoyer\pour-le-site\modeles-3d\maps\` (un fichier `.glb` par map et la liste `maps-3d.json`).
+   10. **les animations en main** : le couteau dans la main avec les gants, comme en jeu. Le logiciel fabrique (ou complète)
+      les couteaux, les gants et les bras des agents, puis leurs animations : **sortie** du couteau (touche 3), **inspect**
+      (F, et de temps en temps un **inspect rare**), **coups** (clic gauche / clic droit) et l'**inspect des gants** (G).
+      Et les **fonds de map** si tu as mis des captures dans `C:\CounterZone-3D\references` (voir plus bas).
+      **TOUT** (choix 1) fait aussi tout ça.
 4. Pendant le travail, le **pourcentage** et le temps restant s'affichent (ex. `[ 42 %] textures : 630/1500 (encore ~12 min)`).
 5. À la fin, la fenêtre affiche un **contrôle automatique** et ouvre le dossier des résultats.
 
@@ -37,6 +42,22 @@ Tout est rangé dans `C:\CounterZone-3D` :
 - `journal.txt` : tout ce qui s'est passé, utile en cas de souci.
 
 Pour tout supprimer : efface `C:\CounterZone-3D`.
+
+### Les fonds de map de la vue en main (Ancient, Mirage…)
+Le fond derrière le couteau en main est **une capture d'écran du jeu**, prise par toi :
+1. Lance une partie privée sur la map (ex. Ancient), mets-toi où tu veux.
+2. Dans la console : `sv_cheats 1`, puis `cl_drawhud 0` et `r_drawviewmodel 0` (plus de HUD ni de mains).
+3. Prends la capture avec **F12** (Steam), en 1920×1080 ou plus.
+4. Copie-la dans `C:\CounterZone-3D\references`, **nommée comme la map** : `ancient.jpg`, `mirage.jpg`, `ancient_night.jpg`…
+   (en JPEG ; « Paramètres Steam → En jeu → Capture » permet de choisir le format).
+5. Relance avec le choix 10 (ou TOUT).
+
+Seules les maps qui ont une **scène d'inspection** dans le jeu sont possibles (Mirage, Dust 2, Inferno, Ancient, Ancient de nuit,
+Anubis, Nuke, Overpass, Vertigo, Cache, Train, Italy, Office, Baggage, Warehouse) : la lumière du couteau vient de cette scène.
+Une capture qui ne marche pas est notée dans `fonds-ratees.json` ; les autres sont gardées.
+
+**À m'envoyer après le choix 10** : le `rapport.zip`. Il contient `firstperson/animations-diagnostic.json`, la liste des
+animations trouvées dans ton jeu : s'il en manque une (sortie, inspect rare, inspect des gants), je règle le choix avec.
 
 ### Si Windows bloque le logiciel
 Le logiciel compile son outil de lecture sur ton PC, et cet outil n'est pas signé. Le **Contrôle intelligent des applications** de Windows 11 (actif surtout sur les PC installés récemment) peut donc le bloquer, avec le message « Une stratégie de contrôle d'application a bloqué ce fichier ». Ça ne casse rien : le logiciel s'arrête simplement avec ce message.
