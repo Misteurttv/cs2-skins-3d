@@ -11,6 +11,13 @@ import type { LoadSink, ModelLoader } from '@/lib/viewer/model-loader'
 import type { CharmOptions, StickerOptions } from '@/lib/viewer/viewer-options'
 import { GAME_ROOT } from '@/lib/asset-layout'
 
+/**
+ * Counter Zone: sticker slots used when a weapon has a sticker mask but no slot in its markup (the sticker used to
+ * stay invisible). Five places along the body, in the usual layout of the game's sticker UVs; the sticker can then be
+ * moved by hand.
+ */
+const SLOTS_PAR_DEFAUT = [0.15, 0.05, -0.05, -0.15, -0.25].map((x) => ({ offset: [x, -0.44] as [number, number], scale: 15, rotation: 0 }))
+
 /** Counter Zone : le compteur StatTrak voulu (null = pas de module), gardé d'une arme à l'autre ; `?stattrak=` le donne d'entrée. */
 let stattrakVoulu: number | null = (() => {
   try {
@@ -293,7 +300,7 @@ export class WeaponAttachments {
     if (!it.stickerMask && !it.keychainAnchors?.length) return undefined
     const anchors = it.keychainAnchors ?? []
     return {
-      stickerMask: it.stickerMask ?? '', stickerSlots: it.stickerMask ? it.stickerSlots ?? [] : [], keychain: [0, 0, 0],
+      stickerMask: it.stickerMask ?? '', stickerSlots: it.stickerMask ? (it.stickerSlots?.length ? it.stickerSlots : SLOTS_PAR_DEFAUT) : [], keychain: [0, 0, 0],
       keychainAnchors: anchors.map((a) => a.corners as [number, number, number][]),
       keychainDefault: Math.max(0, anchors.findIndex((a) => a.default)),
     }

@@ -52,6 +52,19 @@ export interface DrawCall {
 }
 
 export interface StickerSlot { index: number; mesh: string; legacy: boolean; offset: [number, number]; scale: number; rotation: number }
+
+/**
+ * Counter Zone: the sticker slots of the loaded body, in the game's order (Index). When the model names its body
+ * differently from the markup (no slot for this mesh), the slots of the matching kind (HD or legacy) are used, then
+ * any slot at all, so a sticker always lands on the weapon instead of nowhere.
+ */
+export function slotsPour(all: StickerSlot[], meshName: string): StickerSlot[] {
+  const tri = (l: StickerSlot[]) => [...l].sort((a, b) => a.index - b.index)
+  const exact = all.filter((s) => s.mesh === meshName || !s.mesh)
+  if (exact.length) return tri(exact)
+  const memeType = all.filter((s) => s.legacy === (meshName === 'body_legacy'))
+  return tri(memeType.length ? memeType : all)
+}
 export interface KeychainAnchor { legacy: boolean; bone: string; default: boolean; corners: number[][] }
 
 export interface ItemData {
@@ -256,7 +269,7 @@ function buildItem(item: ItemData, kit: KitData, seed = 1, only?: DrawCall): Ite
     uvScale: ci?.uvScale ?? 1, ignoreWeaponSizeScale: num(p.g_bIgnoreWeaponSizeScale, 0) !== 0,
     wearTexture: tex(t.g_tWear), grungeTexture: tex(t.g_tGrunge),
     rollPlan: rollPlan(kit), patternScale: num(p.g_flPatternTexCoordScale, 1),
-    stickerMask: tex(body?.stickerMask), stickerSlots: item.stickerSlots.filter((s) => s.mesh === meshName || !s.mesh),
+    stickerMask: tex(body?.stickerMask), stickerSlots: slotsPour(item.stickerSlots, meshName),
     keychainAnchors: item.keychainAnchors.filter((a) => a.legacy === (meshName === 'body_legacy')),
     stattrak: item.stattrak ? { ...(meshName === 'body_legacy' ? item.stattrak.legacy ?? item.stattrak : item.stattrak), couteau: item.type === 'Knife' } : undefined,
     pp: undefined as PaintParams | undefined,
