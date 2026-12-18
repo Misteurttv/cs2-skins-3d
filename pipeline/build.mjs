@@ -155,7 +155,7 @@ if (CATS) {
   if (!demande('agents') && !demande('animations') && !dejaFaits.has('agents')) agents = []
 }
 const faitsApres = new Set(dejaFaits)
-if (!args['guns-only'] && !only) for (const c of ['armes', 'couteaux', 'gants', 'agents', 'bibliotheque', 'charms', 'animations']) if (!ARME && demande(c)) faitsApres.add(c)
+if (!args['guns-only'] && !only) for (const c of ['armes', 'couteaux', 'gants', 'agents', 'bibliotheque', 'charms', 'extras', 'animations']) if (!ARME && demande(c)) faitsApres.add(c)
 if (!args['guns-only'] && !only && !ARME && CATS?.has('animations')) for (const c of ['couteaux', 'gants', 'agents']) faitsApres.add(c)
 if (args['guns-only'] && !only) faitsApres.add('armes')
 
@@ -267,6 +267,36 @@ const charmDefs = FAIRE_CHARMS ? Object.entries(IG.keychain_definitions ?? {})
   .map(([id, k]) => ({ id: Number(id), k })) : []
 for (const c of charmDefs) if (!models.includes(c.k.pedestal_display_model)) models.push(c.k.pedestal_display_model)
 if (FAIRE_CHARMS) console.log(`charms : ${charmDefs.length} modeles 3D`)
+
+// ── Counter Zone (v43.1) : pins et poulets de compagnie en 3D (choix « extras », ou TOUT) ─────────────────────────────
+// Pins : chaque objet d'items_game dont le nom commence par « collectible_pin » (ou l'image par collectible_pin) ; son
+// modèle = pedestal_display_model / model_player de l'objet ou de ses prefabs, sinon models/inventory_items/<image>.vmdl.
+// Poulets : pet_definitions d'items_game (l'œuf, le poussin, les 3 races) ; leurs couleurs = les groupes de matériaux
+// du modèle. Tout ce qui n'est pas trouvé est écrit dans la console (le reste est fait quand même).
+const FAIRE_EXTRAS = !args['guns-only'] && !only && !ARME && (demande('extras') || dejaFaits.has('extras'))
+const pinDefs = [], petDefs = []
+if (FAIRE_EXTRAS) {
+  const valeur = (def, cle) => { let d = def; for (let i = 0; d && i < 8; i++) { if (d[cle]) return d[cle]; d = d.prefab ? IG.prefabs?.[String(d.prefab).split(' ')[0]] : null } return null }
+  const vmdl = (m) => (m && FILES.has(m + '_c') ? m : m && FILES.has(m.replace(/\.mdl$/, '.vmdl') + '_c') ? m.replace(/\.mdl$/, '.vmdl') : null)
+  let sansModele = 0
+  for (const [index, def] of Object.entries(IG.items ?? {})) {
+    if (!def || typeof def !== 'object') continue
+    const img = String(valeur(def, 'image_inventory') || '')
+    if (!/^collectible_pin/i.test(String(def.name || '')) && !/collectible_pin/i.test(img)) continue
+    const base = img.split('/').pop()
+    const m = vmdl(valeur(def, 'pedestal_display_model')) || vmdl(valeur(def, 'model_player')) || vmdl(`models/inventory_items/${base}.vmdl`) || vmdl(`models/inventory_items/collectibles/${base}.vmdl`)
+    if (!m) { sansModele++; continue }
+    pinDefs.push({ index: Number(index), name: tr(valeur(def, 'item_name')) || def.name, model: m, rarity: null })
+  }
+  for (const [id, p] of Object.entries(IG.pet_definitions ?? {})) {
+    if (!p || typeof p !== 'object') continue
+    const m = vmdl(p.pedestal_display_model || p.model || p.model_player)
+    if (!m) { console.warn(`  poulet ${p.name || id} : modele introuvable`); continue }
+    petDefs.push({ id: Number(id), name: tr(p.loc_name || p.item_name) || p.name || `pet ${id}`, key: p.name || String(id), model: m })
+  }
+  for (const x of [...pinDefs, ...petDefs]) if (!models.includes(x.model)) models.push(x.model)
+  console.log(`extras : ${pinDefs.length} pins en 3D${sansModele ? ` (${sansModele} sans modele 3D dans le jeu)` : ''}, ${petDefs.length} poulets / oeufs (pet_definitions${IG.pet_definitions ? '' : ' ABSENT de items_game'})`)
+}
 {
   const bad = new Map()
   const r = extract([
@@ -350,7 +380,8 @@ keepKits([...knives, ...guns, ...gloves], 'vcompmat', (kit) => {
 const agentModels = new Set(agents.map((a) => a.model_player))
 const usedMeshes = (m) => modelInfo(m).meshes.filter((me) => config.agentBodies || !agentModels.has(m) || /^firstperson/.test(me.name))
 const modelMaterials = models.flatMap((m) => usedMeshes(m).flatMap((me) => me.drawCalls.map((c) => c.material)))
-loadMaterials([...allKits().flatMap((k) => [k.paint, k.compositor].filter(Boolean)), ...modelMaterials], 'jobs-3')
+const groupMaterials = petDefs.flatMap((p) => { try { return (modelInfo(p.model).materialGroups ?? []).flatMap((g) => g.materials ?? []) } catch { return [] } })
+loadMaterials([...allKits().flatMap((k) => [k.paint, k.compositor].filter(Boolean)), ...modelMaterials, ...groupMaterials], 'jobs-3')
 keepKits([...knives, ...guns, ...gloves], 'material', (kit) => {
   if (!kit.vanilla && !materials.has(kit.paint)) throw new Error(`paint material ${kit.paint} could not be read`)
 })
@@ -957,7 +988,42 @@ for (const [file, empty] of Object.entries({
   if (file === 'stickers.json' && stickerMats.size) continue
   // (charms.json : fabriqué plus bas avec le choix « charms » ; sinon on garde celui d'avant s'il existe)
   if (file === 'charms.json' && (charmDefs.length || existsSync(path.join(VIEWER_DATA, file)))) continue
+  // Counter Zone (v43.1) : pins, patchs et poulets faits plus bas (choix « extras ») ; sinon on garde ceux d'avant.
+  if (['pins.json', 'patches.json', 'pets.json'].includes(file) && (FAIRE_EXTRAS || existsSync(path.join(VIEWER_DATA, file)))) continue
   written.push(writeJson(file, empty))
+}
+
+// Counter Zone (v43.1) : pins.json, pets.json et patches.json au format de la visionneuse (data/pins.ts, pets.ts, patches.ts).
+if (FAIRE_EXTRAS) {
+  const pins = [], pinModels = {}
+  for (const p of pinDefs) {
+    let info; try { info = modelInfo(p.model) } catch (e) { fail(p.name, null, 'pin', e); continue }
+    const key = path.basename(p.model, '.vmdl')
+    pinModels[key] = { glb: glbPath(p.model), drawCalls: info.meshes.flatMap((me) => me.drawCalls.map((c) => drawCall(c.material))) }
+    pins.push({ index: p.index, name: p.name, model: key, rarity: p.rarity })
+  }
+  written.push(writeJson('pins.json', { pins, models: pinModels }))
+  const pets = [], petModels = {}
+  for (const p of petDefs) {
+    let info; try { info = modelInfo(p.model) } catch (e) { fail(p.name, null, 'poulet', e); continue }
+    const key = path.basename(p.model, '.vmdl')
+    if (!petModels[key]) {
+      const groupes = info.materialGroups?.length ? info.materialGroups : [{ name: 'default', materials: [] }]
+      const base = (groupes[0].materials ?? []).map(strip)
+      const variants = groupes.map((g) => ({
+        name: g.name, groups: [g.name],
+        drawCalls: info.meshes.flatMap((me) => me.drawCalls.map((c) => { const j = base.indexOf(strip(c.material)); return drawCall(j >= 0 && g.materials?.[j] ? g.materials[j] : c.material) })),
+      }))
+      petModels[key] = { glb: glbPath(p.model), skeleton: skeleton(info), variants }
+    }
+    pets.push({ id: p.id, name: p.name, key: p.key, model: key })
+  }
+  written.push(writeJson('pets.json', { pets, models: petModels }))
+  if (!existsSync(path.join(VIEWER_DATA, 'pets/anim_index.json'))) written.push(writeJson('pets/anim_index.json', { skeletons: {}, clips: [] }))
+  // Patchs : l'image brodée du jeu (déjà extraite avec la bibliothèque), posée seule (sans le carton du jeu).
+  const patches = econ.patches.map((e) => ({ index: e.id, name: e.name, rarity: null, texture: textureFiles.get(e.icon) ?? null, backing: null, scale: 1.6, offset: [0, 0], rotation: 0, squash: 1 })).filter((x) => x.texture)
+  written.push(writeJson('patches.json', { patches, card: { color: '', normal: '' } }))
+  console.log(`extras : ${pins.length} pins, ${pets.length} poulets (${Object.values(petModels).reduce((s, m) => s + m.variants.length, 0)} couleurs), ${patches.length} patchs ecrits pour la visionneuse`)
 }
 
 // Counter Zone : charms.json au format de la visionneuse (CharmDef) : chaque charm, son modèle et le matériau de chaque

@@ -1398,15 +1398,17 @@ export class SkinViewer {
     const entry = patches.patch.get(id)
     if (!entry) throw new Error('No patch ' + id)
     const t = this.loader.textures
+    // Counter Zone (v43.1) : sans le carton du jeu (card vide), le patch est montré seul, sur fond transparent.
+    const sansCarton = !patches.card.color
     const [card, normal, patch] = await Promise.all([
-      t.load(GAME_ROOT + patches.card.color, true), t.load(GAME_ROOT + patches.card.normal, false), t.load(GAME_ROOT + entry.texture, true),
+      sansCarton ? null : t.load(GAME_ROOT + patches.card.color, true), sansCarton || !patches.card.normal ? null : t.load(GAME_ROOT + patches.card.normal, false), t.load(GAME_ROOT + entry.texture, true),
     ])
     if (token !== this.loadToken) return
     const size = 1024
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = size
     const ctx = canvas.getContext('2d')!
-    ctx.drawImage(card.image as CanvasImageSource, 0, 0, size, size)
+    if (card) ctx.drawImage(card.image as CanvasImageSource, 0, 0, size, size)
     const side = size * 0.5 * entry.scale
     ctx.translate(size / 2 + entry.offset[0] * size, size / 2 - entry.offset[1] * size)
     ctx.rotate(THREE.MathUtils.degToRad(entry.rotation))
@@ -1415,11 +1417,11 @@ export class SkinViewer {
     const map = new THREE.CanvasTexture(canvas)
     map.flipY = false
     map.colorSpace = THREE.SRGBColorSpace
-    map.anisotropy = card.anisotropy
+    map.anisotropy = card ? card.anisotropy : patch.anisotropy
     const geometry = new THREE.PlaneGeometry(1, 1)
     const uv = geometry.getAttribute('uv')
     for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i))
-    const material = new THREE.MeshStandardMaterial({ map, normalMap: normal, roughness: 0.8, metalness: 0, side: THREE.DoubleSide, transparent: true })
+    const material = new THREE.MeshStandardMaterial({ map, normalMap: normal ?? undefined, roughness: 0.8, metalness: 0, side: THREE.DoubleSide, transparent: true, alphaTest: sansCarton ? 0.05 : 0 })
     this.loaded.disposables.push(() => { material.dispose(); map.dispose() })
     const mesh = new THREE.Mesh(geometry, material)
     this.standalone = {}

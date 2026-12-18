@@ -74,7 +74,7 @@ else {
   if (-not $Choix) {
     Write-Host ''
     Write-Host '  Que veux-tu fabriquer ? (ce qui est deja fait n est pas refait)' -ForegroundColor Cyan
-    Write-Host '    1  TOUT d un coup (armes, couteaux, gants, agents, stickers, patchs, porte-cles, charms 3D, maps 3D, animations)'
+    Write-Host '    1  TOUT d un coup (armes, couteaux, gants, agents, stickers, patchs, porte-cles, charms 3D, pins, poulets, maps 3D, animations)'
     Write-Host '    2  Toutes les armes'
     Write-Host '    3  Les couteaux'
     Write-Host '    4  Les gants'
@@ -84,7 +84,8 @@ else {
     Write-Host '    8  Les charms en 3D (porte-cles a accrocher sur les armes)'
     Write-Host '    9  Les maps en 3D (Mirage, Inferno, Dust 2... allegees pour le site)'
     Write-Host '   10  Les animations en main (couteau en main avec les gants : sortie, inspect, inspects rares, coups, fonds de map)'
-    do { $Choix = (Read-Host '  Ton choix (1 a 10)').Trim() } while ($Choix -notmatch '^([1-9]|10)$')
+    Write-Host '   11  Pins, patchs et poulets de compagnie en 3D'
+    do { $Choix = (Read-Host '  Ton choix (1 a 11)').Trim() } while ($Choix -notmatch '^([1-9]|10|11)$')
   }
   switch ($Choix) {
     '1' { $nomChoix = 'TOUT' }
@@ -95,6 +96,7 @@ else {
     '6' { $argsBuild = @('--categories', 'bibliotheque'); $nomChoix = 'stickers, patchs et porte-cles' }
     '8' { $argsBuild = @('--categories', 'charms'); $nomChoix = 'les charms en 3D' }
     '10' { $argsBuild = @('--categories', 'animations'); $nomChoix = 'les animations en main' }
+    '11' { $argsBuild = @('--categories', 'bibliotheque,extras'); $nomChoix = 'pins, patchs et poulets de compagnie en 3D' }
     '9' {
       $m = (Read-Host '  Toutes les maps : appuie sur Entree. Une seule : tape son nom (ex. mirage)').Trim()
       if ($m) { $argsMaps = @('--map', $m); $nomChoix = "la map : $m" } else { $nomChoix = 'toutes les maps en 3D' }
