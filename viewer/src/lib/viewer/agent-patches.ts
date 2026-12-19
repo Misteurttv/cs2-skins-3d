@@ -26,7 +26,10 @@ const loaded = new Map<string, Promise<Record<string, PatchSlot[]>>>()
 export function loadPatchSlots(base: string, dataRoot: string): Promise<Record<string, PatchSlot[]>> {
   let p = loaded.get(base)
   if (!p) {
-    p = fetch(base + dataRoot + 'agent_patches.json').then((r) => r.json() as Promise<Record<string, PatchSlot[]>>).catch(() => ({}))
+    p = fetch(base + dataRoot + 'agent_patches.json')
+      .then((r): Promise<unknown> | null => (r.ok ? r.json() : null))
+      .then((d): Record<string, PatchSlot[]> => (d && typeof d === 'object' && !Array.isArray(d) ? (d as Record<string, PatchSlot[]>) : {}))
+      .catch((): Record<string, PatchSlot[]> => ({}))
     loaded.set(base, p)
   }
   return p

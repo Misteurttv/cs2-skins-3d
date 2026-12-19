@@ -31,7 +31,12 @@ const loaded = new Map<string, Promise<EyeData>>()
 export function loadEyes(base: string, dataRoot: string): Promise<EyeData> {
   let p = loaded.get(base)
   if (!p) {
-    p = fetch(base + dataRoot + 'agent_eyes.json').then((r) => r.json() as Promise<EyeData>).catch(() => ({ materials: {}, models: {} }))
+    // Counter Zone : fichier absent (le site répond 404 avec un petit JSON d'erreur) ou incomplet → pas d'yeux animés,
+    // mais l'agent s'affiche quand même (avant : « Cannot read properties of undefined » et plus d'agent en 3D).
+    p = fetch(base + dataRoot + 'agent_eyes.json')
+      .then((r) => (r.ok ? (r.json() as Promise<Partial<EyeData>>) : null))
+      .then((d) => ({ materials: (d && d.materials) || {}, models: (d && d.models) || {} }) as EyeData)
+      .catch(() => ({ materials: {}, models: {} }))
     loaded.set(base, p)
   }
   return p
