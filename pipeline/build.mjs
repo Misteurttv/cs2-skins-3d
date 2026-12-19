@@ -906,7 +906,10 @@ for (const a of agents) {
   const team = a.used_by_classes?.terrorists ? 't' : 'ct'
   agentIndex.agents.push({ id: a.name, index: a.index, name: tr(a.item_name), model: key, team, rarity: a.item_rarity ?? null })
 }
-written.push(writeJson('agents.json', agentIndex))
+// Counter Zone (19/12) : une fabrication SANS les agents (ex. « extras » seul) ne doit pas effacer la liste des agents
+// déjà faits : avant, agents.json était réécrit vide et les agents n'étaient plus en 3D sur le site (seulement leur photo).
+if (agentIndex.agents.length || !existsSync(path.join(VIEWER_DATA, 'agents.json'))) written.push(writeJson('agents.json', agentIndex))
+else console.log('agents : pas fabriques cette fois, agents.json garde la liste d\'avant')
 
 // First person: the knife's pose (its idle's first frame), its inspect, its own skeleton and bind, and the glove skeletons.
 const fp = { index: {}, inspect: {}, idle: {}, attack: {}, draw: {}, rare: {} }
