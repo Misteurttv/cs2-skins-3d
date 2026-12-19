@@ -138,6 +138,9 @@ function keyOf(job, deps) {
   for (const d of deps) h.update(`|${d}:${crc.get(d) ?? 'missing'}`)
   // Counter Zone : les matériaux des charms sont refaits une fois pour y ajouter leurs formules de couleur (motif)
   if (job.kind === 'material' && job.path.includes('/keychains/')) h.update('|formules1')
+  // Counter Zone (19/12) : les images du menu (patchs, stickers, porte-clés) ratées avant (« no image in the texture »,
+  // gardées en cache comme ratées) sont retentées une fois avec l'outil corrigé qui lit leur PNG tel quel.
+  if (job.kind === 'texture' && job.path.startsWith('panorama/images/econ/')) h.update('|png-brut1')
   return h.digest('hex')
 }
 
