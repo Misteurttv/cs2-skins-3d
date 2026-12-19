@@ -104,11 +104,19 @@ static class Extract
     {
         // The image is a sub-file of the extracted content (its Data is the .vtex source description).
         using var content = new TextureExtract(resource).ToContentFile();
-        var image = content.SubFiles.FirstOrDefault(s => s.FileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || s.FileName.EndsWith(".exr", StringComparison.OrdinalIgnoreCase))
-            ?? throw new InvalidDataException("no image in the texture");
-        var data = image.Extract?.Invoke() ?? throw new InvalidDataException("no image data");
+        var image = content.SubFiles.FirstOrDefault(s => s.FileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || s.FileName.EndsWith(".exr", StringComparison.OrdinalIgnoreCase));
+        byte[]? data = image?.Extract?.Invoke();
+        // Counter Zone (19/12) : les images du menu (panorama/images/…_png.vtex : patchs, stickers, porte-clés) gardent
+        // leur PNG (ou JPEG) tel quel : la bibliothèque le rend directement, sans fichier à part. Avant : « no image in
+        // the texture » pour les 7 976 images du menu, et 0 patch en 3D.
+        // (lu par réflexion : l'outil se compile même si la bibliothèque change le nom de ce champ)
+        if (data == null && content.GetType().GetProperty("Data")?.GetValue(content) is byte[] { Length: > 8 } brut
+            && ((brut[0] == 0x89 && brut[1] == 0x50 && brut[2] == 0x4E && brut[3] == 0x47) || (brut[0] == 0xFF && brut[1] == 0xD8)))
+            data = brut;
+        if (data == null) throw new InvalidDataException(image == null ? "no image in the texture" : "no image data");
         var isExr = data.Length > 4 && data[0] == 0x76 && data[1] == 0x2f && data[2] == 0x31 && data[3] == 0x01;
-        var path = Path.ChangeExtension(outPath, isExr ? ".exr" : ".png");
+        var isJpeg = data.Length > 2 && data[0] == 0xFF && data[1] == 0xD8;
+        var path = Path.ChangeExtension(outPath, isExr ? ".exr" : isJpeg ? ".jpg" : ".png");
         File.WriteAllBytes(path, data);
         return path;
     }

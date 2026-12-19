@@ -337,12 +337,15 @@ const outil = (() => {
   const h = createHash('sha256')
   const dossier = path.join(path.dirname(fileURLToPath(import.meta.url)), 'shader-dump')
   try {
-    for (const f of readdirSync(dossier).filter((x) => /\.(cs|csproj)$/i.test(x)).sort()) h.update(f).update(readFileSync(path.join(dossier, f)))
+    // Seulement ce qui sert aux maps : Carte.cs (la commande « map ») et le .csproj (la version de la bibliothèque qui lit
+    // CS2). Une correction ailleurs dans l'outil (images des patchs, stickers…) ne refait donc pas les maps.
+    for (const f of ['Carte.cs', 'ShaderDump.csproj']) h.update(f).update(readFileSync(path.join(dossier, f)))
   } catch { h.update(String(existsSync(TOOL) ? statSync(TOOL).size : 0)) }
-  return h.digest('hex').slice(0, 16)
+  return 'c:' + h.digest('hex').slice(0, 16)
 })()
 /** La clé d'avant (avec la date de l'outil) : même map, même version → on la garde au lieu de tout refaire une dernière fois. */
-const memeMapAvant = (ancienne, cle) => typeof ancienne === 'string' && ancienne.split('|').slice(0, 3).join('|') === cle.split('|').slice(0, 3).join('|') && /^\d+$/.test(ancienne.split('|')[3] || '')
+// (anciens formats : la date de l'outil en chiffres, ou l'empreinte de tout l'outil du 19/12 en 16 caractères)
+const memeMapAvant = (ancienne, cle) => typeof ancienne === 'string' && ancienne.split('|').slice(0, 3).join('|') === cle.split('|').slice(0, 3).join('|') && /^(\d+|[0-9a-f]{16})$/.test(ancienne.split('|')[3] || '')
 const ratees = []
 /** Ce qui a été retiré de chaque map (pour le rapport). */
 const FICHIER_RETRAITS = path.join(TRAVAIL, 'maps-3d-retraits.json')
