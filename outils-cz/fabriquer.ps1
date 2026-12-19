@@ -271,27 +271,37 @@ if ($avecFonds) {
   }
 }
 
-if ($avecMaps) {
-  Etape '7b' 'Maps en 3D (chaque map est exportee puis allegee : quelques minutes par map)'
-  # Les outils d'allègement 3D (glTF Transform et meshoptimizer, depuis npm), installés une seule fois dans pipeline\node_modules.
+# Les outils d'allègement 3D (glTF Transform et meshoptimizer, depuis npm), installés une seule fois dans pipeline\node_modules.
+# Servent aux maps 3D ET à l'allègement des modèles envoyés au site (étape 8). Renvoie $true s'ils sont là.
+function Installer-Outils3D {
   $pip = Join-Path $Projet 'pipeline'
   $marque = Join-Path $pip 'node_modules\.cz-installe'
   $lock = Join-Path $pip 'package-lock.json'
   if (-not (Test-Path $marque) -or ((Get-Item $lock).LastWriteTime -gt (Get-Item $marque).LastWriteTime)) {
     Write-Host '  Installation des outils 3D (une seule fois)...' -ForegroundColor DarkYellow
     Push-Location $pip
-    & $node (Join-Path $Outils 'node\node_modules\npm\bin\npm-cli.js') ci --no-audit --no-fund --loglevel=error
+    & $node (Join-Path $Outils 'node\node_modules\npm\bin\npm-cli.js') ci --no-audit --no-fund --loglevel=error | Out-Host
     $code = $LASTEXITCODE
     Pop-Location
-    if ($code -ne 0) { Stop-Erreur 'les outils 3D n ont pas pu etre installes (verifie internet et relance)' }
+    if ($code -ne 0) { return $false }
     Set-Content -Path $marque -Value (Get-Date -Format o)
   }
+  return $true
+}
+
+if ($avecMaps) {
+  Etape '7b' 'Maps en 3D (chaque map est exportee puis allegee : quelques minutes par map)'
+  if (-not (Installer-Outils3D)) { Stop-Erreur 'les outils 3D n ont pas pu etre installes (verifie internet et relance)' }
   $debutMaps = Get-Date
   Lancer $node (@('--max-old-space-size=8192', 'pipeline\build-maps-3d.mjs') + $argsMaps)
   Ok "maps faites en $([math]::Round(((Get-Date) - $debutMaps).TotalMinutes, 1)) min"
 }
 
 Etape 8 'Preparation de ce qu il faut envoyer'
+if (-not $Test) {
+  # Les modèles 3D sont allégés sans perte pour le site : il faut les outils 3D (s'ils manquent, on envoie tel quel).
+  if (-not (Installer-Outils3D)) { Write-Host '  Outils 3D pas installes (internet ?) : les modeles seront envoyes sans allegement.' -ForegroundColor DarkYellow }
+}
 $nomZip = 'rapport.zip'; if ($Test) { $nomZip = "test-$($NomArme.ToLower() -replace '[^a-z0-9]', '').zip" }
 $dossier = Join-Path $Envoi 'dossier-rapport'
 $pourSite = Join-Path $Envoi 'pour-le-site'

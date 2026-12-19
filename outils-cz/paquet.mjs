@@ -10,6 +10,8 @@
 //            disque le permet : ça ne prend pas de place en plus.
 //
 // Une texture qui a sa version .webp n'est envoyée qu'en .webp (la visionneuse charge le .webp en premier).
+// Counter Zone : chaque modèle .glb envoyé au site est allégé sans perte (meshopt, voir pipeline/lib/alleger-glb.mjs).
+// La version allégée est gardée dans <resultat>/work/glb-allege : elle n'est refaite que si le modèle change.
 // Aucun fichier n'est jamais lu en dehors du dossier fabriqué (CS2_EXTRACTED).
 
 import { cpSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -169,6 +171,49 @@ if (AVEC_MAPS) copier(path.join(MAPS, 'maps-3d.json'), path.join(SORTIE, 'rappor
 if (AVEC_MAPS && existsSync(RETRAITS)) copier(RETRAITS, path.join(SORTIE, 'rapport', 'maps-3d-retraits.json'))
 console.log(`Rapport : ${fichiers} fichiers, ${(octets / 1048576).toFixed(1)} Mo dans ${SORTIE}`)
 
+/**
+ * Counter Zone : les modèles 3D allégés sans perte, pour le site. version(source, rel) donne le fichier à envoyer :
+ * la version allégée (refaite seulement si le modèle a changé), ou le modèle d'origine si l'allègement n'est pas
+ * possible (outils pas installés, fichier déjà compressé, rien à gagner, erreur). Rien n'est jamais perdu : au pire
+ * on envoie le modèle tel qu'avant.
+ */
+async function allegeur() {
+  const CACHE = path.join(EXTRACTED, 'work', 'glb-allege')
+  let alleger = null, version = ''
+  try { ({ allegerGlb: alleger, VERSION_ALLEGEMENT: version } = await import('../pipeline/lib/alleger-glb.mjs')) }
+  catch { console.log('  ⚠️  Outils d allègement 3D absents : les modèles sont envoyés tels quels (pas grave, juste plus lourds).') }
+  let avant = 0, apres = 0, faits = 0, gardes = 0, tels = 0
+  return {
+    async version(de, rel) {
+      const st = statSync(de)
+      if (!alleger) { tels++; return de }
+      const vers = path.join(CACHE, rel), marque = vers + '.info'
+      const cle = `${version}|${st.size}|${Math.round(st.mtimeMs)}`
+      try {
+        if (existsSync(marque) && readFileSync(marque, 'utf8') === cle) {
+          if (existsSync(vers)) { gardes++; avant += st.size; apres += statSync(vers).size; return vers }
+          tels++; return de // déjà essayé : rien à gagner sur ce modèle
+        }
+        const leger = await alleger(readFileSync(de))
+        mkdirSync(path.dirname(vers), { recursive: true })
+        if (leger) { writeFileSync(vers, leger); faits++; avant += st.size; apres += leger.length }
+        else { rmSync(vers, { force: true }); tels++ }
+        writeFileSync(marque, cle)
+        return leger ? vers : de
+      } catch (e) {
+        tels++
+        console.log(`  ⚠️  ${rel} : pas allégé (${String(e?.message ?? e).slice(0, 80)}), envoyé tel quel`)
+        return de
+      }
+    },
+    bilan() {
+      if (!alleger) return
+      const mo = (o) => (o / 1048576).toFixed(1)
+      console.log(`  🪶 Modèles 3D allégés : ${faits + gardes} (${faits} nouveaux), ${mo(avant)} Mo -> ${mo(apres)} Mo ; ${tels} envoyés tels quels`)
+    },
+  }
+}
+
 // 4. Le dossier pour le site : tout, sans les .png qui ont leur .webp.
 if (args.site) {
   const SITE = path.resolve(String(args.site))
@@ -194,11 +239,14 @@ if (args.site) {
     if (pct !== dernierPct && (pct % 5 === 0 || vus === total)) { dernierPct = pct; console.log(`  ⏳ [${String(pct).padStart(3)} %] fichiers prepares pour le site : ${vus}/${total}`); process.stdout.write(`\x1b]0;⏳ ${pct} % - Etape ${process.env.CZ_ETAPE ?? ''} - preparation\x07`) }
   }
   for (const f of tousViewer) { poser(path.join(VIEWER, f), path.join(ARMES, 'extracted', 'viewer', f)); avance() }
+  const glb = await allegeur()
   for (const f of tousGame) {
     avance()
     if (f.endsWith('.png') && existsSync(path.join(GAME, f.replace(/\.png$/, '.webp')))) continue
-    if (/\.(png|webp|exr|glb)$/.test(f)) poser(path.join(GAME, f), path.join(ARMES, 'extracted', 'game', f))
+    if (f.endsWith('.glb')) { poser(await glb.version(path.join(GAME, f), f), path.join(ARMES, 'extracted', 'game', f)); continue }
+    if (/\.(png|webp|exr)$/.test(f)) poser(path.join(GAME, f), path.join(ARMES, 'extracted', 'game', f))
   }
+  glb.bilan()
   writeFileSync(path.join(ARMES, 'LISEZ-MOI.txt'), 'Fichiers 3D des armes de CS2 (propriété de Valve), fabriqués depuis le jeu installé.\r\n' +
     'À usage personnel : ne pas les redistribuer.\r\n' +
     `Fabriqué le ${new Date().toLocaleString('fr-FR')} : ${n} fichiers.\r\n`)
