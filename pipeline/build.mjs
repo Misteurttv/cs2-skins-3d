@@ -177,6 +177,18 @@ if (!args['guns-only'] && !only && !args['sans-autocollants'] && (demande('bibli
   }
   console.log(`bibliotheque : ${econ.stickers.length} stickers, ${econ.patches.length} patchs, ${econ.keychains.length} porte-cles`)
 }
+// Counter Zone (19/12) : les patchs en 3D (choix « extras ») ont besoin de leur image brodée. Avant, elle n'était lue que
+// si la bibliothèque (stickers, patchs, porte-clés) était fabriquée aussi : avec « extras » seul, patches.json restait VIDE
+// (« No patch » sur le site). On lit donc les patchs ici aussi, et seulement eux (pas les stickers : ça ne rallonge rien).
+if (!econ.patches.length && !args['guns-only'] && !only && !ARME && (demande('extras') || dejaFaits.has('extras'))) {
+  const icone = (rel) => { const f = `panorama/images/${rel}_png.vtex`; return FILES.has(f + '_c') ? f : null }
+  for (const [id, k] of Object.entries(IG.sticker_kits ?? {})) {
+    if (!k || typeof k !== 'object' || id === '0' || !k.patch_material) continue
+    const i = icone(`econ/patches/${k.patch_material}`)
+    if (i) econ.patches.push({ id: Number(id), name: tr(k.item_name) || k.name, code: k.name, icon: i })
+  }
+  console.log(`extras : ${econ.patches.length} patchs (images brodees) pour la 3D`)
+}
 if (args['max-kits']) for (const g of guns) g.kits = g.kits.slice(0, Number(args['max-kits']))
 console.log(`guns: ${guns.length} weapons, ${guns.reduce((s, g) => s + g.kits.length, 0)} finishes`)
 const kitCompmat = (kit, folder) => {
