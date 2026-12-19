@@ -13,6 +13,7 @@
 // Les fichiers fabriqués appartiennent à Valve : usage personnel, jamais dans le dépôt git.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
@@ -329,7 +330,19 @@ console.log(`maps 3D : ${maps.length} (${maps.map(nomLisible).join(', ')})`)
 mkdirSync(TRAVAIL, { recursive: true })
 let cache = {}
 try { cache = JSON.parse(readFileSync(CACHE, 'utf8')) } catch { /* premier lancement */ }
-const outil = existsSync(TOOL) ? statSync(TOOL).mtimeMs : 0
+// 19/12 : l'outil est reconnu par son CODE (les sources de pipeline/shader-dump et la version de la bibliothèque qui lit
+// CS2), plus par la date du .exe. Avant, il était recompilé à chaque mise à jour du logiciel : sa date changeait et TOUTES
+// les maps étaient refaites pour rien. Maintenant, une map n'est refaite que si elle change dans CS2 ou si l'outil change vraiment.
+const outil = (() => {
+  const h = createHash('sha256')
+  const dossier = path.join(path.dirname(fileURLToPath(import.meta.url)), 'shader-dump')
+  try {
+    for (const f of readdirSync(dossier).filter((x) => /\.(cs|csproj)$/i.test(x)).sort()) h.update(f).update(readFileSync(path.join(dossier, f)))
+  } catch { h.update(String(existsSync(TOOL) ? statSync(TOOL).size : 0)) }
+  return h.digest('hex').slice(0, 16)
+})()
+/** La clé d'avant (avec la date de l'outil) : même map, même version → on la garde au lieu de tout refaire une dernière fois. */
+const memeMapAvant = (ancienne, cle) => typeof ancienne === 'string' && ancienne.split('|').slice(0, 3).join('|') === cle.split('|').slice(0, 3).join('|') && /^\d+$/.test(ancienne.split('|')[3] || '')
 const ratees = []
 /** Ce qui a été retiré de chaque map (pour le rapport). */
 const FICHIER_RETRAITS = path.join(TRAVAIL, 'maps-3d-retraits.json')
@@ -347,6 +360,7 @@ for (const [k, id] of maps.entries()) {
   const cle = `${VERSION}|${st.size}|${Math.round(st.mtimeMs)}|${Math.round(outil)}`
   const glb = insideRoot(EXTRACTED, path.join(SORTIE, id + '.glb'))
   const glbHd = insideRoot(EXTRACTED, path.join(SORTIE, id + NIVEAUX.detail.suffixe + '.glb'))
+  if (cache[id] && memeMapAvant(cache[id].cle, cle) && existsSync(glb) && existsSync(glbHd)) { cache[id].cle = cle; writeFileSync(CACHE, JSON.stringify(cache, null, 2)) }
   if (cache[id]?.cle === cle && existsSync(glb) && existsSync(glbHd)) { console.log('     deja faite, gardee'); continue }
   const fait = await faireUneMap(id)
   try {
