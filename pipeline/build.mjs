@@ -393,7 +393,11 @@ const agentModels = new Set(agents.map((a) => a.model_player))
 const usedMeshes = (m) => modelInfo(m).meshes.filter((me) => config.agentBodies || !agentModels.has(m) || /^firstperson/.test(me.name))
 const modelMaterials = models.flatMap((m) => usedMeshes(m).flatMap((me) => me.drawCalls.map((c) => c.material)))
 const groupMaterials = petDefs.flatMap((p) => { try { return (modelInfo(p.model).materialGroups ?? []).flatMap((g) => g.materials ?? []) } catch { return [] } })
-loadMaterials([...allKits().flatMap((k) => [k.paint, k.compositor].filter(Boolean)), ...modelMaterials, ...groupMaterials], 'jobs-3')
+// Counter Zone : les charms « communauté » (Lil' Happy, Lil' Goop, Lil' Moments…) n'ont pas de modèle à eux : ils prennent
+// tous le modèle vierge du Workshop (pedestal_display_model = workshop_blanks/…_default) et leur vrai dessin est dans
+// leur propre matériau, keychain_material d'items_game. Sans lui, ils s'affichaient tous en gris, avec la texture vierge.
+const charmMaterials = charmDefs.map((c) => c.k.keychain_material).filter((m) => typeof m === 'string' && FILES.has(m + '_c'))
+loadMaterials([...allKits().flatMap((k) => [k.paint, k.compositor].filter(Boolean)), ...modelMaterials, ...groupMaterials, ...charmMaterials], 'jobs-3')
 keepKits([...knives, ...guns, ...gloves], 'material', (kit) => {
   if (!kit.vanilla && !materials.has(kit.paint)) throw new Error(`paint material ${kit.paint} could not be read`)
 })
@@ -1049,15 +1053,20 @@ if (charmDefs.length) {
     let info
     try { info = modelInfo(k.pedestal_display_model) } catch { continue }
     const mats = {}
+    // Charm « communauté » : son propre matériau remplace celui du modèle vierge (les morceaux qui portent un matériau
+    // « template » du Workshop ; s'il n'y en a aucun, tout le modèle).
+    const propre = typeof k.keychain_material === 'string' && materials.has(strip(k.keychain_material)) ? strip(k.keychain_material) : null
+    const vierges = info.meshes.some((me) => me.drawCalls.some((c) => /\/templates\//i.test(strip(c.material))))
+    const matDe = (c) => (propre && (!vierges || /\/templates\//i.test(strip(c.material))) ? propre : strip(c.material))
     for (const me of info.meshes) me.drawCalls.forEach((c, i) => {
-      const m = materials.get(strip(c.material)); if (!m) return
+      const m = materials.get(matDe(c)); if (!m) return
       const params = {}
       for (const [n, v] of Object.entries({ ...(m.intAttributes ?? {}), ...(m.ints ?? {}), ...(m.floats ?? {}) })) params[n] = String(v)
       for (const [n, v] of Object.entries(m.vectors ?? {})) params[n] = `[${v.join(' ')}]`
       const textures = {}
       for (const [n, t] of Object.entries(m.textures ?? {})) { const f = tex(t); if (f) textures[n] = 'extracted/game/' + f }
       const dynamic = m.dynamic && Object.keys(m.dynamic).length ? m.dynamic : undefined
-      mats[`${me.name}#${i}`] = { vmat: strip(c.material), shader: m.shader, params, textures, ...(dynamic ? { dynamic } : {}) }
+      mats[`${me.name}#${i}`] = { vmat: matDe(c), shader: m.shader, params, textures, ...(dynamic ? { dynamic } : {}) }
     })
     if (!Object.keys(mats).length) continue
     charms.push({ id: k.name, name: tr(k.loc_name) || k.name, rarity: k.item_rarity ?? null, index: id, model: 'extracted/game/' + glbPath(k.pedestal_display_model), materials: mats })
