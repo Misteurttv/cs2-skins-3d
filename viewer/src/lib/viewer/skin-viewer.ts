@@ -10,7 +10,7 @@ import type { WeaponItem } from '@/lib/materials/weapon'
 import { loadAttachments } from '@/lib/data/attachments'
 import { GAME_ROOT, VIEWER_DATA } from '@/lib/data/catalog'
 import { PatchLayer, type AgentPatch } from '@/lib/viewer/agent-patches'
-import { boucleDeRepos, poseDuClip, Recharges } from './armes-en-main'
+import { boucleDeRepos, Chargeur, poseDuClip, Recharges, tranche, type EvenementEnMain } from './armes-en-main'
 import { attackLabel, AUTO_CYCLE, hasLightSwing, primaryAttacks, secondaryAttack, sortAttacks, type AttackEntry, type AttackInfo } from '@/lib/data/attacks'
 import { loadPatches } from '@/lib/data/patches'
 import { defaultPetClip, loadPetClip, loadPets, petClips, type PetIndex, type PetModel } from '@/lib/data/pets'
@@ -75,6 +75,8 @@ interface FirstPersonRig {
   rares?: string[]
   /** Counter Zone : les recharges de l'arme (et visser / dévisser le silencieux). */
   recharges?: AttackEntry[]
+  /** Counter Zone : la pose de l'arme vide (culasse restée en arrière), après la dernière balle d'un pistolet. */
+  vide?: ViewmodelPose | null
   /** Each skeleton (the agent's, the gloves') with the geometries bound to it. */
   parts: RigPart[]
   weapon: THREE.Object3D | null
@@ -244,7 +246,7 @@ export class SkinViewer {
       else if (e.button === 2) {
         // Counter Zone : comme en jeu, le clic droit d'une arme ne tire pas (sauf le R8) : il visse / dévisse le silencieux.
         const second = secondaryAttack(this.fpRig.attacks)
-        if (second) void this.attack(second.name)
+        if (second) this.tirer(second.name)
         else if (this.fpRig.attacks.some((a) => /^shoot/.test(a.name))) void this.silencieux()
         else void this.attack()
       }
@@ -471,9 +473,32 @@ export class SkinViewer {
     if (!clip) this.attackClips.set(entry.file, (clip = json<InspectClip>(this.loader.firstPersonBase + 'attack/' + entry.file)))
     const loaded = await clip.catch(() => null)
     if (!loaded || this.fpRig !== rig) return
-    this.inspectClips = [loaded]
-    if (rig.weapon) rig.weapon.visible = true
+    const arme = /^(shoot|dryfire)/.test(entry.name)
+    if (entry.name === 'shoot_empty') rig.vide = samplePose(loaded, loaded.duration)
+    this.jouer([loaded], arme ? 'tir' : /^heavy/.test(entry.name) ? 'coup-lourd' : 'coup')
+  }
+
+  /** Counter Zone : les balles de l'arme en main (taille 0 : illimitées). */
+  readonly chargeur = new Chargeur()
+  /** Counter Zone : appelé quand une animation commence ou finit, à chaque balle et au clic à vide. */
+  surEnMain: ((e: EvenementEnMain) => void) | null = null
+
+  /** Counter Zone : lance une suite de clips depuis le début, à la place de ce qui joue. */
+  private jouer(clips: InspectClip[], genre: Exclude<EvenementEnMain['genre'], 'vide' | 'balles' | 'fin'>, armeVisible = true): void {
+    this.inspectClips = clips
+    if (this.fpRig?.weapon) this.fpRig.weapon.visible = armeVisible
     this.inspectStart = performance.now()
+    this.surEnMain?.({ genre, clips: clips.map((c) => ({ clip: c.clip, duree: c.duration, de: c.de ?? 0, a: c.a ?? 1 })), ...(this.chargeur.taille && { balles: this.chargeur.balles }) })
+  }
+
+  /** Counter Zone : tire une balle si l'arme en a et si sa cadence le permet ; à vide, le clic à vide (une fois par appui). */
+  private tirer(name?: string, premier = true): void {
+    if (!this.fpRig?.attacks.some((a) => /^shoot/.test(a.name))) { void this.attack(name); return }
+    const r = this.chargeur.tirer(performance.now())
+    if (r === 'vide') { if (premier) this.surEnMain?.({ genre: 'vide', balles: 0 }); return }
+    if (r !== 'oui') return
+    const derniere = this.chargeur.taille > 1 && !this.chargeur.balles && this.fpRig.attacks.some((a) => a.name === 'shoot_empty')
+    void this.attack(name ?? (derniere ? 'shoot_empty' : undefined))
   }
 
   /** Which of a knife's swings the first-person weapon has: `light` (primary attack) and `heavy` (secondary). */
@@ -502,7 +527,7 @@ export class SkinViewer {
   /** Fetches the swings' clips ahead of the first click (otherwise they are fetched when first played). */
   preloadSwings(): void {
     const list = this.fpRig?.attacks ?? []
-    const wanted = [...(hasLightSwing(list) || list.some((a) => /^shoot/.test(a.name)) ? primaryAttacks(list) : []), secondaryAttack(list)]
+    const wanted = [...(hasLightSwing(list) || list.some((a) => /^shoot/.test(a.name)) ? primaryAttacks(list) : []), secondaryAttack(list), list.find((a) => a.name === 'shoot_empty')]
     for (const entry of wanted) {
       if (!entry || this.attackClips.has(entry.file)) continue
       const clip = json<InspectClip>(this.loader.firstPersonBase + 'attack/' + entry.file)
@@ -522,9 +547,11 @@ export class SkinViewer {
     if (this.firing || !this.fpRig?.attacks.length) return
     this.firing = true
     const cycle = AUTO_CYCLE[this.item?.id.split('|')[0] ?? '']
+    let premier = true
     const shoot = (): void => {
-      void this.attack()
-      if (cycle && this.firing) this.fireTimer = setTimeout(shoot, cycle * 1000)
+      this.tirer(undefined, premier)
+      premier = false
+      if (cycle && this.firing) this.fireTimer = setTimeout(shoot, Math.max(cycle, this.chargeur.cadence) * 1000)
     }
     shoot()
   }
@@ -545,9 +572,7 @@ export class SkinViewer {
     if (!this.fpRig?.inspect) return
     // Counter Zone : comme en jeu, de temps en temps (1 fois sur 4) un inspect rare à la place, si le couteau en a.
     if (this.fpRig.rares?.length && Math.random() < 0.25) { void this.inspectRare(); return }
-    this.inspectClips = [this.fpRig.inspect]
-    if (this.fpRig.weapon) this.fpRig.weapon.visible = true
-    this.inspectStart = performance.now()
+    this.jouer([this.fpRig.inspect], 'inspect')
   }
 
   /** Counter Zone : le couteau a-t-il des inspects rares ? */
@@ -572,9 +597,7 @@ export class SkinViewer {
     }
     const loaded = await clip.catch(() => null)
     if (!loaded || this.fpRig !== rig) return
-    this.inspectClips = [loaded]
-    if (rig.weapon) rig.weapon.visible = true
-    this.inspectStart = performance.now()
+    this.jouer([loaded], 'secret')
   }
 
   private readonly recharges = new Recharges(() => this.loader.firstPersonBase)
@@ -585,16 +608,25 @@ export class SkinViewer {
   }
 
   /** Counter Zone : recharge (ou joue la recharge nommée), depuis le début. Rien si l'arme n'en a pas. */
-  async reload(name = 'reload'): Promise<void> {
+  async reload(name = this.chargeur.taille && !this.chargeur.balles && this.reloads.includes('reload_empty') ? 'reload_empty' : 'reload'): Promise<void> {
     const rig = this.fpRig
     const entree = rig?.recharges?.find((r) => r.name === name)
     if (!rig || !entree) return
     this.stopFire()
     const clip = await this.recharges.clip(entree)
     if (!clip || this.fpRig !== rig) return
-    this.inspectClips = [clip]
-    if (rig.weapon) rig.weapon.visible = true
-    this.inspectStart = performance.now()
+    rig.vide = null
+    const c = this.chargeur, b = c.taille ? c.recharge.boucle : undefined, ms = clip.duration * 1000
+    const dit = (): void => { if (this.fpRig === rig) this.surEnMain?.({ genre: 'balles', balles: c.balles }) }
+    if (b) {
+      /** Fusil à pompe : une cartouche à la fois, autant qu'il en manque (au moins une, pour voir le geste). */
+      const n = Math.max(1, c.taille - c.balles), tour = tranche(clip, b[0], b[2])
+      this.jouer([tranche(clip, 0, b[0]), ...Array.from({ length: n }, () => tour), tranche(clip, b[3], 1)], 'recharge')
+      c.recharger(performance.now(), Array.from({ length: n }, (_, i) => [ms * (b[1] + i * (b[2] - b[0])), 1]), dit)
+    } else {
+      this.jouer([clip], 'recharge')
+      c.recharger(performance.now(), [[ms * (c.recharge.remises?.[name] ?? 0.5), 0]], dit)
+    }
   }
 
   /** Counter Zone : dévisse puis revisse le silencieux (M4A1-S, USP-S). Rien pour les autres armes. */
@@ -605,9 +637,7 @@ export class SkinViewer {
     this.stopFire()
     const clips = await Promise.all(suite.map((r) => this.recharges.clip(r)))
     if (this.fpRig !== rig || !clips.every((c) => !!c)) return
-    this.inspectClips = clips
-    if (rig.weapon) rig.weapon.visible = true
-    this.inspectStart = performance.now()
+    this.jouer(clips, 'silencieux')
   }
 
   /** Counter Zone : le couteau a-t-il une animation de sortie ? */
@@ -619,9 +649,8 @@ export class SkinViewer {
   deploy(): void {
     const rig = this.fpRig
     if (!rig?.deploy) return
-    this.inspectClips = [rig.deploy]
-    if (rig.weapon) rig.weapon.visible = true
-    this.inspectStart = performance.now()
+    this.chargeur.annuler()
+    this.jouer([rig.deploy], 'sortie')
   }
 
   /** Whether first person can look at its skin gloves (the glove inspect). */
@@ -633,9 +662,7 @@ export class SkinViewer {
   inspectGloves(): void {
     const rig = this.fpRig
     if (!rig?.gloveInspect || !this.fpGlove) return
-    this.inspectClips = rig.gloveInspect
-    if (rig.weapon) rig.weapon.visible = false
-    this.inspectStart = performance.now()
+    this.jouer(rig.gloveInspect, 'gants', false)
   }
 
   /** Poses the animated idle at `now` (ms), looping. */
@@ -658,7 +685,8 @@ export class SkinViewer {
     this.inspectStart = null
     this.inspectClips = null
     if (rig.weapon) rig.weapon.visible = true
-    poseRig(rig.parts, handIK(rig.idle), rig.weapon, rig.bind)
+    poseRig(rig.parts, handIK(rig.vide ?? rig.idle), rig.weapon, rig.bind)
+    this.surEnMain?.({ genre: 'fin' })
     /** The glove page's look at the gloves ends back on the gloves on their own, as they were. */
     const glove = this.gloveLookItem
     if (glove) {

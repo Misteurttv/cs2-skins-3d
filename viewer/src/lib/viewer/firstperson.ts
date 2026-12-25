@@ -320,7 +320,7 @@ export class SkinnedGeometry {
 
 /** An inspect animation (build_firstperson.py): per bone its translations / rotations, one value if it doesn't move. */
 export interface InspectTracks { bones: string[]; parents: number[]; tracks: [number[], number[]][] }
-export interface InspectClip { clip: string; duration: number; frames: number; /** Counter Zone : s'ajoute au repos (poseDuClip). */ additive?: boolean; viewmodel: InspectTracks; weapon?: InspectTracks & { skeleton: string } }
+export interface InspectClip { clip: string; duration: number; frames: number; /** Counter Zone : s'ajoute au repos (poseDuClip). */ additive?: boolean; /** Counter Zone : un morceau d'un clip (tranche) : d'où à où, de 0 à 1. */ de?: number; a?: number; viewmodel: InspectTracks; weapon?: InspectTracks & { skeleton: string } }
 
 function sampleTracks(t: InspectTracks, frame: number, frames: number): BonePose {
   const f0 = Math.min(frames - 1, Math.floor(frame)), f1 = Math.min(frames - 1, f0 + 1), a = frame - f0

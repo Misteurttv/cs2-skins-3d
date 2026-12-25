@@ -77,7 +77,7 @@ export function EmbedPage() {
   const openShare = () => { if (selection) setShareOpen(getShare()) }
 
   const info = useEmbedInfo(selection, item, viewer, state)
-  useEmbedStatusEvents(selection, status, loadError, catalogError, info)
+  useEmbedStatusEvents(selection, status, loadError, catalogError, info, viewer)
   useEmbedCommands({ viewer, state, lighting, viewmodel, view, applyOptions, info, shareUrl, openShare, pendingOptions, setTarget, setView })
 
   const error = targetError || loadError || catalogError

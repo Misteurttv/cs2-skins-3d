@@ -36,7 +36,8 @@ static partial class Extract
     /// <summary>Un fichier vdata (scripts/weapons.vdata : les armes du jeu, leurs sons et leurs chargeurs).</summary>
     static JsonNode VData(Resource resource)
     {
-        foreach (var b in resource.Blocks.OfType<BinaryKV3>().Reverse()) if (Kv(b.Data) is JsonObject { Count: > 0 } o) return o;
+        // Le bloc des données seulement : les autres (RED2…) parlent de la fabrication du fichier.
+        if (resource.DataBlock is BinaryKV3 b && Kv(b.Data) is JsonObject { Count: > 0 } o && !o.ContainsKey("flc_file_list")) return o;
         throw new InvalidDataException("vdata illisible : " + (resource.DataBlock?.GetType().Name ?? "vide"));
     }
 

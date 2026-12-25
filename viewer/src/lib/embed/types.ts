@@ -1,3 +1,4 @@
+import type { EvenementEnMain, ReglageRecharge } from '@/lib/viewer/armes-en-main'
 import type { Selection } from '@/lib/selection'
 
 export const EMBED_PREFIX = 'cs3d:'
@@ -63,6 +64,8 @@ export type EmbedCommand =
   | { type: 'cs3d:attack'; name?: string; hold?: boolean }
   /** Counter Zone : recharge, ou dévisse puis revisse le silencieux (name : 'silencieux'). */
   | { type: 'cs3d:reload'; name?: string }
+  /** Counter Zone : le chargeur de l'arme en main (taille 0 : balles illimitées) et le temps entre deux tirs (secondes). */
+  | { type: 'cs3d:chargeur'; taille: number; cadence?: number; recharge?: ReglageRecharge }
   | { type: 'cs3d:inspectGloves' }
   | { type: 'cs3d:resetView' }
   | { type: 'cs3d:screenshot'; id?: string }
@@ -87,6 +90,8 @@ export type EmbedEvent =
   | { type: 'cs3d:state'; id?: string; state: EmbedState }
   | { type: 'cs3d:share'; id?: string; url: string }
   | { type: 'cs3d:key'; key: 'Escape' }
+  /** Counter Zone : une animation commence ou finit, une balle part, l'arme est vide ou rechargée. */
+  | { type: 'cs3d:en-main'; evenement: EvenementEnMain }
 
 export interface EmbedItemInfo {
   kind: Selection['kind']

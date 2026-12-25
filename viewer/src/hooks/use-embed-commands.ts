@@ -66,11 +66,15 @@ export function useEmbedCommands(context: Context): void {
         case 'cs3d:attack':
           if (command.hold === true) viewer?.startFire()
           else if (command.hold === false) viewer?.stopFire()
+          else if (!command.name) { viewer?.startFire(); viewer?.stopFire() }
           else void viewer?.attack(command.name)
           break
         case 'cs3d:reload':
           if (command.name === 'silencieux') void viewer?.silencieux()
           else void viewer?.reload(command.name)
+          break
+        case 'cs3d:chargeur':
+          viewer?.chargeur.regler(command.taille, command.cadence, command.recharge)
           break
         case 'cs3d:inspectGloves':
           if (viewer?.canInspectGloves) viewer.inspectGloves()

@@ -43,13 +43,13 @@ export function useEmbedOptions(state: ViewerStateApi, { setLighting, setViewmod
     }
     if (o.viewmodel_sway !== undefined) setViewmodel((v) => ({ ...v, sway: o.viewmodel_sway! }))
     if (o.viewmodel_left_hand !== undefined) setViewmodel((v) => ({ ...v, leftHanded: o.viewmodel_left_hand! }))
-    /** The game's ranges for viewmodel_fov and viewmodel_offset_x / _y / _z. */
+    /** The game's ranges (Counter Zone : FOV jusqu'à 90, le jeu s'arrête à 68) for viewmodel_fov and viewmodel_offset_x / _y / _z. */
     const { viewmodel_fov: fov, viewmodel_offset_x: x, viewmodel_offset_y: y, viewmodel_offset_z: z } = o
     const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
     if (fov !== undefined || x !== undefined || y !== undefined || z !== undefined) {
       setViewmodel((v) => ({
         ...v,
-        ...(fov !== undefined && { fov: clamp(fov, 54, 68) }),
+        ...(fov !== undefined && { fov: clamp(fov, 54, 90) }),
         ...(x !== undefined && { offsetX: clamp(x, -2.5, 2.5) }),
         ...(y !== undefined && { offsetY: clamp(y, -2, 2) }),
         ...(z !== undefined && { offsetZ: clamp(z, -2, 2) }),

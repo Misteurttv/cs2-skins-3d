@@ -24,8 +24,14 @@ export function useEmbedInfo(selection: Selection | null, item: Item | null, vie
   }, [selection, item, viewer])
 }
 
-export function useEmbedStatusEvents(selection: Selection | null, status: string, loadError: string, catalogError: string, info: () => EmbedItemInfo | null): void {
+export function useEmbedStatusEvents(selection: Selection | null, status: string, loadError: string, catalogError: string, info: () => EmbedItemInfo | null, viewer: SkinViewer | null): void {
   const awaitingLoad = useRef(false)
+  // Counter Zone : la vue en main raconte ses animations et ses balles à la page (sons, compteur).
+  useEffect(() => {
+    if (!viewer) return
+    viewer.surEnMain = (evenement) => emit({ type: 'cs3d:en-main', evenement })
+    return () => { viewer.surEnMain = null }
+  }, [viewer])
   useEffect(() => { awaitingLoad.current = true }, [selection])
 
   useEffect(() => {

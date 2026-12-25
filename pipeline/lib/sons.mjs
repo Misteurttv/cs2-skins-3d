@@ -5,7 +5,8 @@
  * soundevents/game_sounds_*.vsndevts disent quels fichiers se cachent derrière ce nom. Le tir, lui, est lancé par le code
  * du jeu et pas par l'animation : son nom est retrouvé à partir de celui de l'arme (SONS_DE_TIR).
  *
- *   sons/<objet>.json   { clips: { <clip>: [[instant, nom], …] }, eclairs: { <clip>: [instant, …] }, tir, vide, sons: { <nom>: { volume, pistes: { <piste>: [fichier, …] } } } }
+ *   sons/<objet>.json   { clips: { <clip>: [[quand, nom], …] }, eclairs: { <clip>: [quand, …] }, tir, vide, sons: { <nom>: { volume, pistes: { <piste>: [fichier, …] } } } }
+ *                          « quand » : de 0 (début de l'animation) à 1 (fin), comme dans le jeu
  *   sons/<dossier>/<fichier>.wav|mp3
  *   sons/diagnostic.json   ce qui a été trouvé, et ce qui manque (dans le rapport)
  */
@@ -30,7 +31,7 @@ const FICHIERS_DE_TIR = {
 
 const nb = (v) => { const n = Number(typeof v === 'object' && v ? v.m_flValue : v); return Number.isFinite(n) ? n : null }
 
-/** Les sons (et les éclairs de tir) d'une animation : [[instant en secondes, nom], …]. */
+/** Les sons (et les éclairs de tir) d'une animation : [[quand (0 à 1), nom], …]. */
 export function sonsDuClip(clip) {
   const sons = [], eclairs = []
   for (const e of clip?.m_events ?? []) {
