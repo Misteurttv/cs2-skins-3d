@@ -185,7 +185,7 @@ export function extract(jobs, workDir, vpk = PAK01) {
   // Counter Zone : le travail est fait par paquets, avec le pourcentage affiché, et chaque paquet fini est gardé
   // tout de suite dans le cache (si le PC s'éteint, la relance reprend là où elle s'était arrêtée).
   const deja = jobs.length - todo.length
-  const nomTravail = { model: 'modeles 3D', material: 'materiaux', texture: 'textures', kv: 'reglages', clip: 'animations', attachments: 'points d\'accroche' }[todo[0]?.kind] ?? 'fichiers'
+  const nomTravail = { model: 'modeles 3D', material: 'materiaux', texture: 'textures', kv: 'reglages', clip: 'animations', attachments: 'points d\'accroche', clipevents: 'instants des sons', soundevents: 'listes de sons', vdata: 'reglages des armes', sound: 'sons' }[todo[0]?.kind] ?? 'fichiers'
   if (deja) console.log(`  ${nomTravail} : ${deja} deja faits (gardes), ${todo.length} a faire`)
   if (todo.length) {
     mkdirSync(dir, { recursive: true })

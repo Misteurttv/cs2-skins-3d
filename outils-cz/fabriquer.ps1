@@ -83,7 +83,7 @@ else {
     Write-Host '    7  Une seule arme (tu tapes son nom, ex. USP)'
     Write-Host '    8  Les charms en 3D (porte-cles a accrocher sur les armes)'
     Write-Host '    9  Les maps en 3D (Mirage, Inferno, Dust 2... allegees pour le site)'
-    Write-Host '   10  Les animations en main (toutes les armes et les couteaux, avec les gants : sortie, inspect, tir ou coups, recharge)'
+    Write-Host '   10  Les animations en main (toutes les armes et les couteaux, avec les gants : sortie, inspect, tir ou coups, recharge, et leurs SONS)'
     Write-Host '   11  Pins, patchs et poulets de compagnie en 3D'
     do { $Choix = (Read-Host '  Ton choix (1 a 11)').Trim() } while ($Choix -notmatch '^([1-9]|10|11)$')
   }

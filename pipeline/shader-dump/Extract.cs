@@ -12,6 +12,7 @@
 //   clip      vnmclip → JSON (skeleton, bones, parents, frames of local position / rotation)
 //   skeleton  vnmskel → JSON (bones, parents, local bind position / rotation)
 //   entities  vents (a map's entity lump) → text: every entity's key values, as VRF dumps them
+//   sound, clipevents, soundevents   the held weapons' sounds: see Sons.cs
 //   raw       a plain file (items_game.txt, localization) copied as it is
 
 using System.Globalization;
@@ -27,7 +28,7 @@ using ValveResourceFormat.ResourceTypes.ModelAnimation;
 using ValveResourceFormat.ResourceTypes.ModelAnimation2;
 using ValveResourceFormat.Serialization.KeyValues;
 
-static class Extract
+static partial class Extract
 {
     static readonly JsonSerializerOptions Indented = new() { WriteIndented = false };
 
@@ -72,6 +73,10 @@ static class Extract
                     "attachments" => WriteJson(outPath, Attachments(resource, loader)),
                     "clip" => WriteJson(outPath, Clip(resource, loader)),
                     "skeleton" => WriteJson(outPath, SkeletonJson(Skeleton.FromSkeletonData(((BinaryKV3)resource.DataBlock!).Data))),
+                    "sound" => SoundFile(resource, outPath, entry),
+                    "vdata" => WriteJson(outPath, VData(resource)),
+                    "clipevents" => WriteJson(outPath, ClipEvents(resource)),
+                    "soundevents" => WriteJson(outPath, SoundEvents(resource)),
                     "entities" => WriteText(outPath, ((EntityLump)resource.DataBlock!).ToEntityDumpString()),
                     _ => throw new ArgumentException("unknown kind " + kind),
                 };

@@ -27,7 +27,7 @@ Aucun compte, aucun mot de passe, aucune clé. Le jeu est seulement **lu**, jama
       les couteaux, les gants et les bras des agents, puis leurs animations : **sortie** du couteau (touche 3), **inspect**
       (F, et de temps en temps un **inspect rare**), **coups** (clic gauche / clic droit) et l'**inspect des gants** (G).
       Et **toutes les armes** déjà fabriquées, M4A1-S et USP-S comprises : sortie, inspect, **tir** et **recharge**. Leurs skins ne
-      sont pas refaits.
+      sont pas refaits. Leurs **sons** aussi (tir, chargeur, culasse, couteau), avec l'instant où chaque animation les joue.
       Et les **fonds de map** si tu as mis des captures dans `C:\CounterZone-3D\references` (voir plus bas).
       **TOUT** (choix 1) fait aussi tout ça.
 4. Pendant le travail, le **pourcentage** et le temps restant s'affichent (ex. `[ 42 %] textures : 630/1500 (encore ~12 min)`).

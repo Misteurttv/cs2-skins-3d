@@ -22,6 +22,7 @@ import { parseKv1, parseLocalization } from './lib/kv1.mjs'
 import { filterGlb } from './lib/glb.mjs'
 import { boneHash, parseKv3 } from './lib/kv3.mjs'
 import { EXTRACTED, GAME_ROOT, VIEWER_DATA, insideRoot, parseArgs } from './lib/paths.mjs'
+import { fabriquerSons } from './lib/sons.mjs'
 import { animationsEnMain, clipsArme, clipsCouteau, clipsDans as clipsDuDossier, clipsGants } from './lib/animations.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -1008,6 +1009,15 @@ written.push(writeJson('firstperson/inspect_rare_index.json', fp.rare))
 written.push(writeJson('firstperson/reload_index.json', fp.reload))
 written.push(writeJson('firstperson/animations-diagnostic.json', diagAnims))
 console.log(`animations en main : ${Object.values(firstPerson).filter((c) => !c.arme).length} couteaux, ${Object.values(firstPerson).filter((c) => c.arme).length} armes, ${Object.keys(fp.reload).length} recharges, ${Object.keys(fp.draw).length} sorties, ${Object.values(fp.rare).flat().length} inspects rares, inspect des gants : ${gloveClips ? 'oui' : 'non trouve'}`)
+// Counter Zone : leurs sons, avec l'instant où chaque animation les joue (viewer/sons/). Une erreur ici n'arrête pas le reste.
+if (Object.keys(firstPerson).length && !args['guns-only']) {
+  try {
+    const copier = (de, rel) => { const vers = insideRoot(EXTRACTED, path.join(VIEWER_DATA, rel)); writeIfChanged(vers, readFileSync(de)) }
+    fabriquerSons(Object.fromEntries(Object.entries(firstPerson).map(([item, c]) => [item, {
+      arme: Boolean(c.arme), dir: c.dir, clips: [...new Set([c.inspect, c.draw, ...c.rares, ...c.attacks.map((a) => a.clip), ...c.recharges.map((a) => a.clip)].filter(Boolean))],
+    }])), { extract, workFile, writeJson, copier, FILES, WORK, path, readJson })
+  } catch (e) { fail('sons', null, 'sons', e) }
+}
 written.push(writeJson('firstperson/index.json', fp.index))
 written.push(writeJson('firstperson/inspect_index.json', fp.inspect))
 written.push(writeJson('firstperson/idle_index.json', fp.idle))
