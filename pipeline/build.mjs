@@ -245,7 +245,9 @@ for (const { def } of knives) {
 // main du jeu ; s'il n'est pas trouvé, rien ne casse et le diagnostic liste les clips de gants pour le régler.
 const { candidats: gantsCandidats, sortie: gantsSortie, regard: gantsRegard } = clipsGants(VM_CLIPS)
 diagAnims.gants.candidats = gantsCandidats
-let gloveClips = (gloves.length || knives.length) && gantsSortie && gantsRegard ? { gloves_deploy: gantsSortie + '.vnmclip', gloves_anim: gantsRegard + '.vnmclip' } : null
+// La liste donne déjà les noms avec .vnmclip : l'ajouter une 2e fois empêchait de trouver le fichier.
+const avecVnmclip = (f) => f.replace(/\.vnmclip$/, '') + '.vnmclip'
+let gloveClips = (gloves.length || knives.length) && gantsSortie && gantsRegard ? { gloves_deploy: avecVnmclip(gantsSortie), gloves_anim: avecVnmclip(gantsRegard) } : null
 diagAnims.gants.pris = gloveClips
 const clipPath = (item, clip) => `${firstPerson[item].dir}${clip}.vnmclip`
 const clips = [
