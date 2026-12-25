@@ -59,6 +59,10 @@ export type EmbedCommand =
   | { type: 'cs3d:setMap'; map: string }
   | { type: 'cs3d:inspect'; rare?: boolean }
   | { type: 'cs3d:draw' }
+  /** Counter Zone : tire (ou frappe) ; `hold` true / false : garde la gâchette appuyée / la relâche. */
+  | { type: 'cs3d:attack'; name?: string; hold?: boolean }
+  /** Counter Zone : recharge, ou dévisse puis revisse le silencieux (name : 'silencieux'). */
+  | { type: 'cs3d:reload'; name?: string }
   | { type: 'cs3d:inspectGloves' }
   | { type: 'cs3d:resetView' }
   | { type: 'cs3d:screenshot'; id?: string }
@@ -91,6 +95,9 @@ export interface EmbedItemInfo {
   floatMax?: number
   canInspect: boolean
   canInspectGloves: boolean
+  /** Counter Zone : les tirs et les recharges de l'objet en main (vides : aucun). */
+  attacks?: string[]
+  reloads?: string[]
   stickerWear?: number
   charmPattern?: number
   /** An agent's patches, as the `agent_patches` option. */

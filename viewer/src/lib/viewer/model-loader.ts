@@ -245,6 +245,8 @@ export class ModelLoader {
     root.updateMatrixWorld(true)
     const geometries: SkinnedGeometry[] = []
     root.traverse((o) => {
+      // Counter Zone : l'étui des Dual Berettas est dans leur modèle, mais il ne se tient pas en main.
+      if (o instanceof THREE.Mesh && /holster/.test(o.name + (o.parent?.name ?? ''))) o.visible = false
       if (!(o instanceof THREE.Mesh) || !o.visible || !o.geometry.getAttribute('skinIndex')) return
       o.geometry = o.geometry.toNonIndexed().applyMatrix4(o.matrixWorld)
       o.matrix.identity()

@@ -320,7 +320,7 @@ export class SkinnedGeometry {
 
 /** An inspect animation (build_firstperson.py): per bone its translations / rotations, one value if it doesn't move. */
 export interface InspectTracks { bones: string[]; parents: number[]; tracks: [number[], number[]][] }
-export interface InspectClip { clip: string; duration: number; frames: number; viewmodel: InspectTracks; weapon?: InspectTracks & { skeleton: string } }
+export interface InspectClip { clip: string; duration: number; frames: number; /** Counter Zone : s'ajoute au repos (poseDuClip). */ additive?: boolean; viewmodel: InspectTracks; weapon?: InspectTracks & { skeleton: string } }
 
 function sampleTracks(t: InspectTracks, frame: number, frames: number): BonePose {
   const f0 = Math.min(frames - 1, Math.floor(frame)), f1 = Math.min(frames - 1, f0 + 1), a = frame - f0
@@ -424,7 +424,8 @@ export interface WeaponRig { skeleton: ArmsSkeleton; geometries: SkinnedGeometry
  */
 const ownTrack = (rig: WeaponRig, skeleton: string) => {
   const name = /([^/]+)\.vnmskel$/.exec(skeleton)?.[1]
-  return !!name && new RegExp(`_${name}\\.glb$`).test(gamePath(rig.model))
+  // Counter Zone : le squelette de la Galil s'appelle « galil », son modèle « galilar ».
+  return !!name && new RegExp(`_${name === 'galil' ? 'galilar' : name}\\.glb$`).test(gamePath(rig.model))
 }
 
 /** Poses skinned parts and the weapon they hold at one frame: bone by bone on its own track, else rigid by its bind. */

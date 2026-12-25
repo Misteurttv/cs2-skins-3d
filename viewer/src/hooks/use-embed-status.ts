@@ -16,6 +16,7 @@ export function useEmbedInfo(selection: Selection | null, item: Item | null, vie
     floatMax: item?.floatMax,
     canInspect: !!viewer?.canInspect,
     canInspectGloves: !!viewer?.canInspectGloves || item?.style === 'glove',
+    ...(viewer?.attacks.length && { attacks: viewer.attacks.map((a) => a.name), reloads: viewer.reloads }),
     ...(selection.kind === 'sticker' && { stickerWear: stateRef.current.stickerWear }),
     ...(selection.kind === 'charm' && { charmPattern: stateRef.current.charm.seed }),
     ...(selection.kind === 'pet' && { petColor: stateRef.current.petVariant, petAnimation: stateRef.current.petClip ?? '' }),

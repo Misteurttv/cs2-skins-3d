@@ -10,6 +10,7 @@ import type { WeaponItem } from '@/lib/materials/weapon'
 import { loadAttachments } from '@/lib/data/attachments'
 import { GAME_ROOT, VIEWER_DATA } from '@/lib/data/catalog'
 import { PatchLayer, type AgentPatch } from '@/lib/viewer/agent-patches'
+import { boucleDeRepos, poseDuClip, Recharges } from './armes-en-main'
 import { attackLabel, AUTO_CYCLE, hasLightSwing, primaryAttacks, secondaryAttack, sortAttacks, type AttackEntry, type AttackInfo } from '@/lib/data/attacks'
 import { loadPatches } from '@/lib/data/patches'
 import { defaultPetClip, loadPetClip, loadPets, petClips, type PetIndex, type PetModel } from '@/lib/data/pets'
@@ -72,6 +73,8 @@ interface FirstPersonRig {
   deploy?: InspectClip | null
   /** Counter Zone : les fichiers des inspects rares (firstperson/inspect/…), chargés la 1re fois qu'ils sont joués. */
   rares?: string[]
+  /** Counter Zone : les recharges de l'arme (et visser / dévisser le silencieux). */
+  recharges?: AttackEntry[]
   /** Each skeleton (the agent's, the gloves') with the geometries bound to it. */
   parts: RigPart[]
   weapon: THREE.Object3D | null
@@ -238,7 +241,13 @@ export class SkinViewer {
     canvas.addEventListener('pointerdown', (e) => {
       if (!pointerAttacks || !this.firstPerson || !this.fpRig?.attacks.length) return
       if (e.button === 0) this.startFire()
-      else if (e.button === 2) void this.attack(secondaryAttack(this.fpRig.attacks)?.name)
+      else if (e.button === 2) {
+        // Counter Zone : comme en jeu, le clic droit d'une arme ne tire pas (sauf le R8) : il visse / dévisse le silencieux.
+        const second = secondaryAttack(this.fpRig.attacks)
+        if (second) void this.attack(second.name)
+        else if (this.fpRig.attacks.some((a) => /^shoot/.test(a.name))) void this.silencieux()
+        else void this.attack()
+      }
     })
     window.addEventListener('pointerup', () => this.stopFire())
     window.addEventListener('pointercancel', () => this.stopFire())
@@ -365,11 +374,12 @@ export class SkinViewer {
       json<Record<string, AttackEntry[]>>(base + 'attack_index.json').then((idx) => sortAttacks(idx[name] ?? [])).catch(() => [] as AttackEntry[]),
     ])
     // Counter Zone : la sortie du couteau et ses inspects rares (logiciel cs2-skins-3d, choix « animations »). Absents : rien ne change.
-    const [deploy, rares] = await Promise.all([
+    const [deploy, rares, recharges] = await Promise.all([
       json<Record<string, string>>(base + 'draw_index.json').then((idx) => idx[name] ? json<InspectClip>(base + 'draw/' + idx[name]) : null).catch(() => null),
       json<Record<string, string[]>>(base + 'inspect_rare_index.json').then((idx) => Array.isArray(idx[name]) ? idx[name] : []).catch(() => [] as string[]),
+      this.recharges.liste(name),
     ])
-    const rig: FirstPersonRig = { idle: pose, idleLoop, inspect, attacks, gloveInspect, parts, weapon: null, bind: binds[name], deploy, rares }
+    const rig: FirstPersonRig = { idle: pose, idleLoop: boucleDeRepos(idleLoop), inspect, attacks, gloveInspect, parts, weapon: null, bind: binds[name], deploy, rares, recharges }
     const [armsRoot, weapon] = await models
     await this.loader.rigWeapon(item, weapon)
     if (token !== this.loadToken) return
@@ -378,6 +388,8 @@ export class SkinViewer {
     this.fpRig = rig
     /** A newly drawn knife's light swings start from the first. */
     this.attackNext = 0
+    /** Counter Zone : le premier tir d'une arme part tout de suite (son clip est déjà là). */
+    if (attacks.some((a) => /^shoot/.test(a.name))) this.preloadSwings()
     poseRig(rig.parts, handIK(pose), rig.weapon, rig.bind)
     this.weaponRoot = weapon
     this.fpGlove = glove
@@ -490,7 +502,7 @@ export class SkinViewer {
   /** Fetches the swings' clips ahead of the first click (otherwise they are fetched when first played). */
   preloadSwings(): void {
     const list = this.fpRig?.attacks ?? []
-    const wanted = [...(hasLightSwing(list) ? primaryAttacks(list) : []), secondaryAttack(list)]
+    const wanted = [...(hasLightSwing(list) || list.some((a) => /^shoot/.test(a.name)) ? primaryAttacks(list) : []), secondaryAttack(list)]
     for (const entry of wanted) {
       if (!entry || this.attackClips.has(entry.file)) continue
       const clip = json<InspectClip>(this.loader.firstPersonBase + 'attack/' + entry.file)
@@ -565,6 +577,39 @@ export class SkinViewer {
     this.inspectStart = performance.now()
   }
 
+  private readonly recharges = new Recharges(() => this.loader.firstPersonBase)
+
+  /** Counter Zone : les recharges de l'arme en main (reload, reload_empty, silencer_attach, silencer_detach). */
+  get reloads(): string[] {
+    return (this.fpRig?.recharges ?? []).map((r) => r.name)
+  }
+
+  /** Counter Zone : recharge (ou joue la recharge nommée), depuis le début. Rien si l'arme n'en a pas. */
+  async reload(name = 'reload'): Promise<void> {
+    const rig = this.fpRig
+    const entree = rig?.recharges?.find((r) => r.name === name)
+    if (!rig || !entree) return
+    this.stopFire()
+    const clip = await this.recharges.clip(entree)
+    if (!clip || this.fpRig !== rig) return
+    this.inspectClips = [clip]
+    if (rig.weapon) rig.weapon.visible = true
+    this.inspectStart = performance.now()
+  }
+
+  /** Counter Zone : dévisse puis revisse le silencieux (M4A1-S, USP-S). Rien pour les autres armes. */
+  async silencieux(): Promise<void> {
+    const rig = this.fpRig
+    const suite = ['silencer_detach', 'silencer_attach'].map((n) => rig?.recharges?.find((r) => r.name === n)).filter((r) => !!r)
+    if (!rig || suite.length !== 2) return
+    this.stopFire()
+    const clips = await Promise.all(suite.map((r) => this.recharges.clip(r)))
+    if (this.fpRig !== rig || !clips.every((c) => !!c)) return
+    this.inspectClips = clips
+    if (rig.weapon) rig.weapon.visible = true
+    this.inspectStart = performance.now()
+  }
+
   /** Counter Zone : le couteau a-t-il une animation de sortie ? */
   get canDeploy(): boolean {
     return !!this.fpRig?.deploy
@@ -607,7 +652,7 @@ export class SkinViewer {
     if (!rig || !this.inspectClips || this.inspectStart === null) { this.inspectStart = null; return }
     let t = (now - this.inspectStart) / 1000
     for (const clip of this.inspectClips) {
-      if (t < clip.duration) { poseRig(rig.parts, handIK(samplePose(clip, t)), rig.weapon, rig.bind); return }
+      if (t < clip.duration) { poseRig(rig.parts, handIK(poseDuClip(clip, t, rig.idle)), rig.weapon, rig.bind); return }
       t -= clip.duration
     }
     this.inspectStart = null
