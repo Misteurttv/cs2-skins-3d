@@ -40,6 +40,20 @@ export function melangerPose(a: BonePose, b: BonePose, w: number, sens?: Sens, n
   }
 }
 
+/**
+ * Le départ d'un tir qui suit déjà le recul : la pose `b`, décalée de ce qui séparait au début la pose montrée (`a`) du clip
+ * (`b0`). Le recul garde ainsi toute sa force dès la première image, au lieu d'être retenu le temps du passage.
+ */
+export function decaler(a: BonePose, b0: BonePose, b: BonePose): BonePose {
+  if (a.bones.length !== b.bones.length) return a
+  const q = new THREE.Quaternion(), d = new THREE.Quaternion()
+  return { ...b, pose: b.pose.map(([t, r, s], i) => [
+    t.map((x, k) => x + a.pose[i][0][k] - b0.pose[i][0][k]),
+    q.fromArray(r).multiply(d.fromArray(b0.pose[i][1]).invert()).multiply(new THREE.Quaternion().fromArray(a.pose[i][1])).toArray(),
+    s,
+  ] as [number[], number[], number]) }
+}
+
 /** Un os du bras gauche (le point qu'il vise sur l'arme, « wpnHand_L », n'en est pas un). */
 const brasGauche = (os: string): boolean => /_L(_|\d|$)/.test(os) && !os.startsWith('wpn')
 const m1 = new THREE.Matrix4(), echelle = new THREE.Vector3()
@@ -66,13 +80,18 @@ export class Enchainement {
   private debut = 0
   private duree = 0
   private readonly sens: Sens = new Map()
+  /** Un tir : la pose de sa première image, pour que son recul ne soit pas retenu (voir `decaler`). */
+  private elan = false
+  private premiere: ViewmodelPose | null = null
   /** Le bras gauche d'un couteau regardé à nouveau : où il en est dans le clip (`de`, à l'instant `le`) et son point le plus bas. */
   private gauche: { clip: InspectClip; de: number; le: number; bas: number } | null = null
   /** La dernière pose montrée : le point de départ de la prochaine animation. */
   private montree: ViewmodelPose | null = null
 
   /** Une animation (ou le retour au repos) commence à l'instant `t` (ms). */
-  commencer(t: number, secondes: number, gauche: Enchainement['gauche'] = null): void {
+  commencer(t: number, secondes: number, gauche: Enchainement['gauche'] = null, elan = false): void {
+    this.elan = elan
+    this.premiere = null
     this.gauche = gauche
     this.sens.clear()
     this.depart = secondes > 0 ? this.montree : null
@@ -90,12 +109,17 @@ export class Enchainement {
     const vers = couteau ? handIK(pose) : pose, fini = (p: ViewmodelPose): ViewmodelPose => (couteau ? p : handIK(p))
     const x = this.depart ? Math.min(1, Math.max(0, (t - this.debut) / this.duree)) : 1
     if (x >= 1) { this.depart = null; return fini((this.montree = vers)) }
-    const w = x * x * (3 - 2 * x), d = this.depart!
-    const memeArme = vers.weapon && d.weapon && vers.weapon.skeleton === d.weapon.skeleton
+    const w = x * x * (3 - 2 * x)
+    let d = this.depart!
+    const memeSquelette = vers.weapon && d.weapon && vers.weapon.skeleton === d.weapon.skeleton
+    if (this.elan) {
+      const p = (this.premiere ??= vers)
+      d = { ...d, viewmodel: decaler(d.viewmodel, p.viewmodel, vers.viewmodel), ...(memeSquelette && { weapon: { ...decaler(d.weapon!, p.weapon!, vers.weapon!), skeleton: d.weapon!.skeleton } }) }
+    }
     return fini((this.montree = {
       clip: vers.clip,
       viewmodel: (couteau ? melangerCouteau : melangerPose)(d.viewmodel, vers.viewmodel, w, this.sens),
-      ...(vers.weapon && { weapon: memeArme ? { ...melangerPose(d.weapon!, vers.weapon, w, this.sens, 'arme '), skeleton: vers.weapon.skeleton } : vers.weapon }),
+      ...(vers.weapon && { weapon: memeSquelette ? { ...melangerPose(d.weapon!, vers.weapon, w, this.sens, 'arme '), skeleton: vers.weapon.skeleton } : vers.weapon }),
     }))
   }
 

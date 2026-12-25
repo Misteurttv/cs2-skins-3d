@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { gamePath } from '@/lib/asset-layout'
 import { fitAffine } from '@/lib/viewer/geometry'
+import { suivreLeCorps } from './prolongement'
 
 /** A viewmodel idle pose (build_firstperson.py): bones' parent-space (translation, rotation xyzw, scale), Source units. */
 export interface BonePose { bones: string[]; parents: number[]; pose: [number[], number[], number][] }
@@ -311,6 +312,7 @@ export class SkinnedGeometry {
       if (N && this.nor) dir(this.nor, 3, N, 3)
       if (T && this.tan) dir(this.tan, 4, T, tanSize)
     }
+    suivreLeCorps(g)
     pos.needsUpdate = true
     if (nor) nor.needsUpdate = true
     if (tan) tan.needsUpdate = true

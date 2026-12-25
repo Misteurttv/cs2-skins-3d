@@ -14,6 +14,7 @@ import { GloveV2Finish } from '@/lib/materials/glove2'
 import { gameNormalScale } from '@/lib/materials/normal-map'
 import { WeaponFinish, type WeaponItem } from '@/lib/materials/weapon'
 import { loadPatchSlots, PatchLayer } from '@/lib/viewer/agent-patches'
+import { prolongerBras } from '@/lib/viewer/prolongement'
 import { adoptAncestors, anchorTorsoToArms, SkinnedGeometry, type ArmsSkeleton, type InspectClip, type RigPart, type WeaponRig } from '@/lib/viewer/firstperson'
 import { hiddenPart, LOOSE_PIECES, nameDrawCalls, removeDetachedIslands, trianglesOnSide } from '@/lib/viewer/geometry'
 import type { TextureSource } from '@/lib/viewer/textures'
@@ -138,7 +139,7 @@ export class ModelLoader {
       })
       meshes.forEach((o, i) => {
         const call = calls[i] ?? calls[0]
-        const g = o.geometry.toNonIndexed().applyMatrix4(o.matrixWorld)
+        const g = prolongerBras(o.geometry.toNonIndexed().applyMatrix4(o.matrixWorld))
         anchorTorsoToArms(g, agent.skeleton)
         geometries.push(new SkinnedGeometry(g))
         const material = call ? this.plainMaterial(call) : new THREE.MeshStandardMaterial()
@@ -328,7 +329,7 @@ export class ModelLoader {
       if (!(o instanceof THREE.Mesh) || !group.test(o.parent?.name ?? '') && !group.test(o.name)) return
       const m = /glove_\w+_(left|right)$/.exec((o.material as THREE.Material).name ?? '')
       if (fp && /^bare_arm/.test((o.material as THREE.Material).name ?? '')) {
-        pieces.push({ material: 'arm', geometry: o.geometry.toNonIndexed().applyMatrix4(o.matrixWorld), call: o.userData.drawCall?.call })
+        pieces.push({ material: 'arm', geometry: prolongerBras(o.geometry.toNonIndexed().applyMatrix4(o.matrixWorld)), call: o.userData.drawCall?.call })
         return
       }
       if (!item) return

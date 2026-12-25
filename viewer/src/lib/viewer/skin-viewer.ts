@@ -10,6 +10,7 @@ import type { WeaponItem } from '@/lib/materials/weapon'
 import { loadAttachments } from '@/lib/data/attachments'
 import { GAME_ROOT, VIEWER_DATA } from '@/lib/data/catalog'
 import { PatchLayer, type AgentPatch } from '@/lib/viewer/agent-patches'
+import { DeuxPistolets } from './deux-pistolets'
 import { inspectionBloquee } from './blocages'
 import { Enchainement, PASSAGE, RYTHME_COUPS } from './enchainement'
 import { boucleDeRepos, Chargeur, poseDuClip, Recharges, tranche, type EvenementEnMain } from './armes-en-main'
@@ -488,6 +489,7 @@ export class SkinViewer {
   surEnMain: ((e: EvenementEnMain) => void) | null = null
 
   private readonly enchainement = new Enchainement()
+  private readonly deuxPistolets = new DeuxPistolets()
   /** Counter Zone : l'instant (ms) à partir duquel le couteau peut redonner un coup. */
   private prochainCoup = 0
   /** Counter Zone : l'objet en main est un couteau (des coups, pas de tirs). */
@@ -535,8 +537,9 @@ export class SkinViewer {
     /** Le couteau est encore regardé (ou vient d'être rabaissé) : on repart de là où sont les mains. */
     const depuis = !this.couteauTenu || !regard(genre) ? null : this.inspectStart !== null && regard(this.enCours) ? (now - this.inspectStart) / 1000 : this.arret && now - this.arret.le < 250 ? this.arret.a : null
     if (depuis !== null) this.enchainement.reprendre(clips[0], depuis, now, this.fpRig!.idle)
-    else this.enchainement.commencer(now, PASSAGE[genre] ?? 0)
+    else this.enchainement.commencer(now, PASSAGE[genre] ?? 0, null, genre === 'tir')
     this.arret = null
+    this.deuxPistolets.commencer(clips[0], now)
     this.inspectClips = clips
     this.enCours = genre
     if (this.fpRig?.weapon) this.fpRig.weapon.visible = armeVisible
@@ -733,7 +736,7 @@ export class SkinViewer {
     if (!rig || !this.inspectClips || this.inspectStart === null) { this.inspectStart = null; return }
     let t = (now - this.inspectStart) / 1000
     for (const clip of this.inspectClips) {
-      if (t < clip.duration) { poseRig(rig.parts, this.enchainement.poser(this.couteauTenu ? this.enchainement.poseCouteau(clip, t, now, rig.idle) : poseDuClip(clip, t, rig.idle), now, this.couteauTenu), rig.weapon, rig.bind); return }
+      if (t < clip.duration) { poseRig(rig.parts, this.enchainement.poser(this.couteauTenu ? this.enchainement.poseCouteau(clip, t, now, rig.idle) : this.deuxPistolets.poser(poseDuClip(clip, t, rig.idle), clip, now, rig.idle), now, this.couteauTenu), rig.weapon, rig.bind); return }
       t -= clip.duration
     }
     this.inspectStart = null
@@ -1286,6 +1289,7 @@ export class SkinViewer {
     this.inspectStart = null
     this.inspectClips = null
     this.enchainement.oublier()
+    this.deuxPistolets.oublier()
     this.prochainCoup = 0
     this.arret = null
     this.gloveLookItem = null
