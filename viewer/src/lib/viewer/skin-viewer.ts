@@ -10,6 +10,7 @@ import type { WeaponItem } from '@/lib/materials/weapon'
 import { loadAttachments } from '@/lib/data/attachments'
 import { GAME_ROOT, VIEWER_DATA } from '@/lib/data/catalog'
 import { PatchLayer, type AgentPatch } from '@/lib/viewer/agent-patches'
+import { Enchainement, PASSAGE } from './enchainement'
 import { boucleDeRepos, Chargeur, poseDuClip, Recharges, tranche, type EvenementEnMain } from './armes-en-main'
 import { attackLabel, AUTO_CYCLE, hasLightSwing, primaryAttacks, secondaryAttack, sortAttacks, type AttackEntry, type AttackInfo } from '@/lib/data/attacks'
 import { loadPatches } from '@/lib/data/patches'
@@ -265,7 +266,7 @@ export class SkinViewer {
     const pose = this.stillTime ?? time
     if (this.firstPerson) this.updateViewmodel(pose / 1000)
     if (this.inspectStart !== null) this.stepInspect(time)
-    else if (this.fpRig?.idleLoop) this.stepIdle(pose)
+    else if (this.fpRig?.idleLoop || (this.fpRig && this.enchainement.actif)) this.stepIdle(pose)
     else if (!this.firstPerson) this.fixed.step(this.autoRotate)
     if (this.agentRig) poseAgent(this.agentRig, (time - this.agentRig.start) / 1000)
     if (this.petRig) this.stepPet(time)
@@ -483,11 +484,14 @@ export class SkinViewer {
   /** Counter Zone : appelé quand une animation commence ou finit, à chaque balle et au clic à vide. */
   surEnMain: ((e: EvenementEnMain) => void) | null = null
 
+  private readonly enchainement = new Enchainement()
+
   /** Counter Zone : lance une suite de clips depuis le début, à la place de ce qui joue. */
   private jouer(clips: InspectClip[], genre: Exclude<EvenementEnMain['genre'], 'vide' | 'balles' | 'fin'>, armeVisible = true): void {
     this.inspectClips = clips
     if (this.fpRig?.weapon) this.fpRig.weapon.visible = armeVisible
     this.inspectStart = performance.now()
+    this.enchainement.commencer(this.inspectStart, PASSAGE[genre] ?? 0)
     this.surEnMain?.({ genre, clips: clips.map((c) => ({ clip: c.clip, duree: c.duration, de: c.de ?? 0, a: c.a ?? 1 })), ...(this.chargeur.taille && { balles: this.chargeur.balles }) })
   }
 
@@ -665,12 +669,13 @@ export class SkinViewer {
     this.jouer(rig.gloveInspect, 'gants', false)
   }
 
-  /** Poses the animated idle at `now` (ms), looping. */
+  /** Poses the animated idle at `now` (ms), looping; a still idle only while the hands are coming back to it. */
   private stepIdle(now: number): void {
     const rig = this.fpRig
-    const loop = rig?.idleLoop
-    if (!rig || !loop) return
-    poseRig(rig.parts, handIK(samplePose(loop, (now / 1000) % loop.duration)), rig.weapon, rig.bind)
+    if (!rig) return
+    const loop = rig.idleLoop
+    const repos = loop ? samplePose(loop, (now / 1000) % loop.duration) : rig.vide ?? rig.idle
+    poseRig(rig.parts, handIK(this.enchainement.poser(repos, performance.now())), rig.weapon, rig.bind)
   }
 
   /** Advances the playing inspect (its clips one after another) to `now` (ms); at its end the idle pose comes back. */
@@ -679,13 +684,14 @@ export class SkinViewer {
     if (!rig || !this.inspectClips || this.inspectStart === null) { this.inspectStart = null; return }
     let t = (now - this.inspectStart) / 1000
     for (const clip of this.inspectClips) {
-      if (t < clip.duration) { poseRig(rig.parts, handIK(poseDuClip(clip, t, rig.idle)), rig.weapon, rig.bind); return }
+      if (t < clip.duration) { poseRig(rig.parts, handIK(this.enchainement.poser(poseDuClip(clip, t, rig.idle), now)), rig.weapon, rig.bind); return }
       t -= clip.duration
     }
     this.inspectStart = null
     this.inspectClips = null
     if (rig.weapon) rig.weapon.visible = true
-    poseRig(rig.parts, handIK(rig.vide ?? rig.idle), rig.weapon, rig.bind)
+    this.enchainement.commencer(now, PASSAGE.repos)
+    this.stepIdle(now)
     this.surEnMain?.({ genre: 'fin' })
     /** The glove page's look at the gloves ends back on the gloves on their own, as they were. */
     const glove = this.gloveLookItem
@@ -1230,6 +1236,7 @@ export class SkinViewer {
     this.agentGlove = null
     this.inspectStart = null
     this.inspectClips = null
+    this.enchainement.oublier()
     this.gloveLookItem = null
     this.holder.position.set(0, 0, 0)
     this.holder.rotation.set(0, 0, 0)
