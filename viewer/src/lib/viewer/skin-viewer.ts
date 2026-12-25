@@ -10,6 +10,7 @@ import type { WeaponItem } from '@/lib/materials/weapon'
 import { loadAttachments } from '@/lib/data/attachments'
 import { GAME_ROOT, VIEWER_DATA } from '@/lib/data/catalog'
 import { PatchLayer, type AgentPatch } from '@/lib/viewer/agent-patches'
+import { inspectionBloquee } from './blocages'
 import { Enchainement, PASSAGE, RYTHME_COUPS } from './enchainement'
 import { boucleDeRepos, Chargeur, poseDuClip, Recharges, tranche, type EvenementEnMain } from './armes-en-main'
 import { attackLabel, AUTO_CYCLE, hasLightSwing, primaryAttacks, secondaryAttack, sortAttacks, type AttackEntry, type AttackInfo } from '@/lib/data/attacks'
@@ -499,18 +500,48 @@ export class SkinViewer {
   }
   /** Counter Zone : ce qui joue (null : le repos). */
   private enCours: string | null = null
+  /** Counter Zone : l'inspection arrêtée par R : quand (ms), et où elle en était (secondes). */
+  private arret: { le: number; a: number } | null = null
+
+  /** Counter Zone : le jeu refuse-t-il l'inspection en ce moment ? */
+  private get inspectionRefusee(): boolean {
+    return this.inspectStart !== null && !!this.inspectClips && inspectionBloquee(this.enCours, this.inspectClips[0].clip, (performance.now() - this.inspectStart) / 1000)
+  }
+
+  /** Counter Zone : la touche F (ou l'animation secrète), comme en jeu : ignorée tant que le geste en cours la bloque. */
+  regarder(secret = false): void {
+    if (this.inspectionRefusee) return
+    if (secret) void this.inspectRare()
+    else this.inspect()
+  }
+
+  /** Counter Zone : la touche R d'un couteau : arrête l'inspection, les mains reviennent au repos en douceur. */
+  arreterInspection(): void {
+    if (this.inspectStart === null || (this.enCours !== 'inspect' && this.enCours !== 'secret') || this.inspectionRefusee) return
+    const now = performance.now()
+    this.arret = { le: now, a: (now - this.inspectStart) / 1000 }
+    this.inspectStart = null
+    this.inspectClips = null
+    this.enchainement.commencer(now, PASSAGE.repos)
+    this.surEnMain?.({ genre: 'arret' })
+  }
 
   /** Counter Zone : lance une suite de clips depuis le début, à la place de ce qui joue. */
   private jouer(clips: InspectClip[], genre: Exclude<EvenementEnMain['genre'], 'vide' | 'balles' | 'fin'>, armeVisible = true): void {
     const regard = (g: string | null): boolean => g === 'inspect' || g === 'secret'
+    /** Regarder l'arme arrête la recharge : les balles ne reviennent que si le geste va jusqu'au chargeur remis. */
+    if (regard(genre) || genre === 'gants' || genre === 'silencieux') this.chargeur.annuler()
     const now = performance.now()
-    const reprise = this.couteauTenu && this.inspectStart !== null && regard(genre) && regard(this.enCours) ? this.enchainement.reprendre(clips[0], (now - this.inspectStart) / 1000, now, this.fpRig!.idle) : 0
+    /** Le couteau est encore regardé (ou vient d'être rabaissé) : on repart de là où sont les mains. */
+    const depuis = !this.couteauTenu || !regard(genre) ? null : this.inspectStart !== null && regard(this.enCours) ? (now - this.inspectStart) / 1000 : this.arret && now - this.arret.le < 250 ? this.arret.a : null
+    if (depuis !== null) this.enchainement.reprendre(clips[0], depuis, now, this.fpRig!.idle)
+    else this.enchainement.commencer(now, PASSAGE[genre] ?? 0)
+    this.arret = null
     this.inspectClips = clips
     this.enCours = genre
     if (this.fpRig?.weapon) this.fpRig.weapon.visible = armeVisible
-    this.inspectStart = now - reprise * 1000
-    if (!reprise) this.enchainement.commencer(now, PASSAGE[genre] ?? 0)
-    this.surEnMain?.({ genre, ...(reprise && { passe: reprise }), clips: clips.map((c) => ({ clip: c.clip, duree: c.duration, de: c.de ?? 0, a: c.a ?? 1 })), ...(this.chargeur.taille && { balles: this.chargeur.balles }) })
+    this.inspectStart = now
+    this.surEnMain?.({ genre, clips: clips.map((c) => ({ clip: c.clip, duree: c.duration, de: c.de ?? 0, a: c.a ?? 1 })), ...(this.chargeur.taille && { balles: this.chargeur.balles }) })
   }
 
   /** Counter Zone : tire une balle si l'arme en a et si sa cadence le permet ; à vide, le clic à vide (une fois par appui). */
@@ -633,10 +664,10 @@ export class SkinViewer {
   async reload(name = this.chargeur.taille && !this.chargeur.balles && this.reloads.includes('reload_empty') ? 'reload_empty' : 'reload'): Promise<void> {
     const rig = this.fpRig
     const entree = rig?.recharges?.find((r) => r.name === name)
-    if (!rig || !entree) return
+    if (!rig || !entree || !this.chargeur.peutRecharger) return
     this.stopFire()
     const clip = await this.recharges.clip(entree)
-    if (!clip || this.fpRig !== rig) return
+    if (!clip || this.fpRig !== rig || !this.chargeur.peutRecharger) return
     rig.vide = null
     const c = this.chargeur, b = c.taille ? c.recharge.boucle : undefined, ms = clip.duration * 1000
     const dit = (): void => { if (this.fpRig === rig) this.surEnMain?.({ genre: 'balles', balles: c.balles }) }
@@ -1256,6 +1287,7 @@ export class SkinViewer {
     this.inspectClips = null
     this.enchainement.oublier()
     this.prochainCoup = 0
+    this.arret = null
     this.gloveLookItem = null
     this.holder.position.set(0, 0, 0)
     this.holder.rotation.set(0, 0, 0)

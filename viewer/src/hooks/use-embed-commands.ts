@@ -57,8 +57,10 @@ export function useEmbedCommands(context: Context): void {
           break
         case 'cs3d:inspect':
           // Counter Zone : { rare: true } joue un inspect rare.
-          if (command.rare) void viewer?.inspectRare()
-          else viewer?.inspect()
+          viewer?.regarder(command.rare === true)
+          break
+        case 'cs3d:stopInspect':
+          viewer?.arreterInspection()
           break
         case 'cs3d:draw':
           viewer?.deploy()

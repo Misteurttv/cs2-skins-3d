@@ -45,9 +45,9 @@ export class Recharges {
 
 /** Ce que la vue en main raconte à la page : l'animation qui commence (pour les sons), les balles, le clic à vide. */
 export type EvenementEnMain =
-  | { genre: 'tir' | 'coup' | 'coup-lourd' | 'recharge' | 'silencieux' | 'inspect' | 'secret' | 'sortie' | 'gants'; clips: { clip: string; duree: number; de: number; a: number }[]; balles?: number; /** Secondes déjà sautées au début (couteau regardé à nouveau). */ passe?: number }
+  | { genre: 'tir' | 'coup' | 'coup-lourd' | 'recharge' | 'silencieux' | 'inspect' | 'secret' | 'sortie' | 'gants'; clips: { clip: string; duree: number; de: number; a: number }[]; balles?: number }
   | { genre: 'vide' | 'balles'; balles: number }
-  | { genre: 'fin' }
+  | { genre: 'fin' | 'arret' }
 
 /** Un morceau d'un clip, de `de` à `a` (parts de sa durée, 0 à 1). */
 export function tranche(clip: InspectClip, de: number, a: number): InspectClip {
@@ -97,12 +97,17 @@ export class Chargeur {
     return 'oui'
   }
 
+  /** Comme en jeu : pas de recharge si le chargeur est plein, ni si une recharge est déjà en cours. */
+  get peutRecharger(): boolean {
+    return !this.taille || (this.balles < this.taille && !this.minuteurs.length)
+  }
+
   /** etapes : [dans combien de ms, balles remises (0 : le plein)], …. On ne tire pas avant la première, sauf s'il reste des cartouches. */
   recharger(t: number, etapes: [number, number][], dit: () => void): void {
     if (!this.taille || !etapes.length) return
     this.annuler()
     this.finRecharge = etapes[0][1] && this.balles ? 0 : t + etapes[0][0]
-    this.minuteurs = etapes.map(([ms, n]) => setTimeout(() => { this.balles = n ? Math.min(this.taille, this.balles + n) : this.taille; this.finRecharge = 0; dit() }, ms))
+    this.minuteurs = etapes.map(([ms, n], i) => setTimeout(() => { if (i === etapes.length - 1) this.minuteurs = []; this.balles = n ? Math.min(this.taille, this.balles + n) : this.taille; this.finRecharge = 0; dit() }, ms))
   }
 
   annuler(): void {

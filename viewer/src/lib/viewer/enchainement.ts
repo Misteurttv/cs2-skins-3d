@@ -6,11 +6,9 @@ import { poseDuClip } from './armes-en-main'
 
 /** Durée du passage (secondes) selon ce qui commence. 0 : tout de suite (l'arme sort de sous l'écran). */
 export const PASSAGE: Record<string, number> = { tir: 0.05, coup: 0.1, 'coup-lourd': 0.1, inspect: 0.2, secret: 0.2, recharge: 0.18, silencieux: 0.18, gants: 0.16, sortie: 0, repos: 0.22 }
-/** Un couteau déjà regardé qu'on regarde à nouveau : le passage est plus court, et le début du mouvement (la main gauche
- *  qui descend) est sauté, au plus de `saut` secondes. Sans ça, l'inspection a l'air de repartir de zéro à chaque F.
- *  Le bras gauche, lui, ne recommence pas : il continue de descendre jusqu'à son point le plus bas (cherché dans les
+/** Un couteau déjà regardé qu'on regarde à nouveau : le passage est plus court. Le bras gauche, lui, ne recommence pas : il continue de descendre jusqu'à son point le plus bas (cherché dans les
  *  `bas` premières secondes), et y attend que le mouvement le rattrape. Il ne remonte donc pas à chaque F. */
-export const REPRISE = { passage: 0.12, saut: 0.17, bas: 0.7 }
+export const REPRISE = { passage: 0.12, bas: 0.7 }
 /** Le temps entre deux coups de couteau (secondes) : on peut cliquer aussi vite qu'on veut, les coups se suivent. */
 export const RYTHME_COUPS = { coup: 0.4, 'coup-lourd': 1 }
 
@@ -115,9 +113,9 @@ const vm: BonePose = { ...ici.viewmodel, pose: ici.viewmodel.pose.map((p, i) => 
     return { ...ici, viewmodel: vm }
   }
 
-  /** Le couteau, déjà regardé depuis `s` secondes, l'est à nouveau à l'instant `t` (ms) : lance le passage et donne les secondes sautées au début de `clip`. */
-  reprendre(clip: InspectClip, s: number, t: number, repos: ViewmodelPose): number {
-    const saut = Math.min(REPRISE.saut, s), hauteur = (q: number): number => {
+  /** Le couteau, déjà regardé depuis `s` secondes, l'est à nouveau à l'instant `t` (ms) : `clip` repart de son début, sauf le bras gauche. */
+  reprendre(clip: InspectClip, s: number, t: number, repos: ViewmodelPose): void {
+    const hauteur = (q: number): number => {
       const v = handIK(poseDuClip(clip, q, repos)).viewmodel, p = new THREE.Vector3().setFromMatrixPosition(worlds(v)[v.bones.indexOf('hand_L')])
       return p.z / p.x
     }
@@ -125,7 +123,6 @@ const vm: BonePose = { ...ici.viewmodel, pose: ici.viewmodel.pose.map((p, i) => 
     if (!bas) for (let k = 0, mini = Infinity; k <= 14; k++) { const q = (REPRISE.bas * k) / 14, h = hauteur(q); if (h < mini - 1e-3) { mini = h; bas = q } }
     const g = this.gauche, de = Math.min(bas, g?.clip === clip ? Math.max(s, g.de + (t - g.le) / 1000) : s)
     this.commencer(t, REPRISE.passage, { clip, de, le: t, bas })
-    return saut
   }
 
   oublier(): void {

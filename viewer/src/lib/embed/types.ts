@@ -60,6 +60,7 @@ export type EmbedCommand =
   | { type: 'cs3d:setMap'; map: string }
   | { type: 'cs3d:inspect'; rare?: boolean }
   | { type: 'cs3d:draw' }
+  | { type: 'cs3d:stopInspect' }
   /** Counter Zone : tire (ou frappe) ; `hold` true / false : garde la gâchette appuyée / la relâche. */
   | { type: 'cs3d:attack'; name?: string; hold?: boolean }
   /** Counter Zone : recharge, ou dévisse puis revisse le silencieux (name : 'silencieux'). */
