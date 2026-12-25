@@ -10,7 +10,7 @@ import type { WeaponItem } from '@/lib/materials/weapon'
 import { loadAttachments } from '@/lib/data/attachments'
 import { GAME_ROOT, VIEWER_DATA } from '@/lib/data/catalog'
 import { PatchLayer, type AgentPatch } from '@/lib/viewer/agent-patches'
-import { Enchainement, PASSAGE, REPRISE, RYTHME_COUPS } from './enchainement'
+import { Enchainement, PASSAGE, RYTHME_COUPS } from './enchainement'
 import { boucleDeRepos, Chargeur, poseDuClip, Recharges, tranche, type EvenementEnMain } from './armes-en-main'
 import { attackLabel, AUTO_CYCLE, hasLightSwing, primaryAttacks, secondaryAttack, sortAttacks, type AttackEntry, type AttackInfo } from '@/lib/data/attacks'
 import { loadPatches } from '@/lib/data/patches'
@@ -503,13 +503,13 @@ export class SkinViewer {
   /** Counter Zone : lance une suite de clips depuis le début, à la place de ce qui joue. */
   private jouer(clips: InspectClip[], genre: Exclude<EvenementEnMain['genre'], 'vide' | 'balles' | 'fin'>, armeVisible = true): void {
     const regard = (g: string | null): boolean => g === 'inspect' || g === 'secret'
-    const reprise = this.couteauEnMain && this.inspectStart !== null && regard(genre) && regard(this.enCours) ? this.enchainement.reprise(clips[0], this.fpRig!.idle) : 0
     const now = performance.now()
+    const reprise = this.couteauTenu && this.inspectStart !== null && regard(genre) && regard(this.enCours) ? this.enchainement.reprendre(clips[0], (now - this.inspectStart) / 1000, now, this.fpRig!.idle) : 0
     this.inspectClips = clips
     this.enCours = genre
     if (this.fpRig?.weapon) this.fpRig.weapon.visible = armeVisible
     this.inspectStart = now - reprise * 1000
-    this.enchainement.commencer(now, reprise ? REPRISE.passage : PASSAGE[genre] ?? 0)
+    if (!reprise) this.enchainement.commencer(now, PASSAGE[genre] ?? 0)
     this.surEnMain?.({ genre, ...(reprise && { passe: reprise }), clips: clips.map((c) => ({ clip: c.clip, duree: c.duration, de: c.de ?? 0, a: c.a ?? 1 })), ...(this.chargeur.taille && { balles: this.chargeur.balles }) })
   }
 
@@ -702,7 +702,7 @@ export class SkinViewer {
     if (!rig || !this.inspectClips || this.inspectStart === null) { this.inspectStart = null; return }
     let t = (now - this.inspectStart) / 1000
     for (const clip of this.inspectClips) {
-      if (t < clip.duration) { poseRig(rig.parts, this.enchainement.poser(poseDuClip(clip, t, rig.idle), now, this.couteauTenu), rig.weapon, rig.bind); return }
+      if (t < clip.duration) { poseRig(rig.parts, this.enchainement.poser(this.couteauTenu ? this.enchainement.poseCouteau(clip, t, now, rig.idle) : poseDuClip(clip, t, rig.idle), now, this.couteauTenu), rig.weapon, rig.bind); return }
       t -= clip.duration
     }
     this.inspectStart = null
