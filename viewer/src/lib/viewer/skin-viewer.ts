@@ -10,7 +10,7 @@ import type { WeaponItem } from '@/lib/materials/weapon'
 import { loadAttachments } from '@/lib/data/attachments'
 import { GAME_ROOT, VIEWER_DATA } from '@/lib/data/catalog'
 import { PatchLayer, type AgentPatch } from '@/lib/viewer/agent-patches'
-import { Enchainement, PASSAGE } from './enchainement'
+import { Enchainement, PASSAGE, REPRISE, RYTHME_COUPS } from './enchainement'
 import { boucleDeRepos, Chargeur, poseDuClip, Recharges, tranche, type EvenementEnMain } from './armes-en-main'
 import { attackLabel, AUTO_CYCLE, hasLightSwing, primaryAttacks, secondaryAttack, sortAttacks, type AttackEntry, type AttackInfo } from '@/lib/data/attacks'
 import { loadPatches } from '@/lib/data/patches'
@@ -465,11 +465,13 @@ export class SkinViewer {
   async attack(name?: string): Promise<void> {
     const rig = this.fpRig
     if (!rig?.attacks.length) return
+    if (this.couteauEnMain && performance.now() < this.prochainCoup) return
     let entry = name ? rig.attacks.find((a) => a.name === name) : undefined
     if (!entry) {
       const primary = primaryAttacks(rig.attacks)
       entry = primary[this.attackNext++ % primary.length]
     }
+    if (this.couteauEnMain) this.prochainCoup = performance.now() + RYTHME_COUPS[/^heavy/.test(entry.name) ? 'coup-lourd' : 'coup'] * 1000
     let clip = this.attackClips.get(entry.file)
     if (!clip) this.attackClips.set(entry.file, (clip = json<InspectClip>(this.loader.firstPersonBase + 'attack/' + entry.file)))
     const loaded = await clip.catch(() => null)
@@ -485,14 +487,30 @@ export class SkinViewer {
   surEnMain: ((e: EvenementEnMain) => void) | null = null
 
   private readonly enchainement = new Enchainement()
+  /** Counter Zone : l'instant (ms) à partir duquel le couteau peut redonner un coup. */
+  private prochainCoup = 0
+  /** Counter Zone : l'objet en main est un couteau (des coups, pas de tirs). */
+  private get couteauEnMain(): boolean {
+    return !!this.fpRig?.attacks.length && !this.fpRig.attacks.some((a) => /^(shoot|dryfire)/.test(a.name))
+  }
+  /** Counter Zone : un couteau tenu dans la main droite (les dagues fantômes, une par main, s'enchaînent comme une arme à deux mains). */
+  private get couteauTenu(): boolean {
+    return this.couteauEnMain && !this.fpRig!.idle.weapon?.skeleton.includes('push')
+  }
+  /** Counter Zone : ce qui joue (null : le repos). */
+  private enCours: string | null = null
 
   /** Counter Zone : lance une suite de clips depuis le début, à la place de ce qui joue. */
   private jouer(clips: InspectClip[], genre: Exclude<EvenementEnMain['genre'], 'vide' | 'balles' | 'fin'>, armeVisible = true): void {
+    const regard = (g: string | null): boolean => g === 'inspect' || g === 'secret'
+    const reprise = this.couteauEnMain && this.inspectStart !== null && regard(genre) && regard(this.enCours) ? this.enchainement.reprise(clips[0], this.fpRig!.idle) : 0
+    const now = performance.now()
     this.inspectClips = clips
+    this.enCours = genre
     if (this.fpRig?.weapon) this.fpRig.weapon.visible = armeVisible
-    this.inspectStart = performance.now()
-    this.enchainement.commencer(this.inspectStart, PASSAGE[genre] ?? 0)
-    this.surEnMain?.({ genre, clips: clips.map((c) => ({ clip: c.clip, duree: c.duration, de: c.de ?? 0, a: c.a ?? 1 })), ...(this.chargeur.taille && { balles: this.chargeur.balles }) })
+    this.inspectStart = now - reprise * 1000
+    this.enchainement.commencer(now, reprise ? REPRISE.passage : PASSAGE[genre] ?? 0)
+    this.surEnMain?.({ genre, ...(reprise && { passe: reprise }), clips: clips.map((c) => ({ clip: c.clip, duree: c.duration, de: c.de ?? 0, a: c.a ?? 1 })), ...(this.chargeur.taille && { balles: this.chargeur.balles }) })
   }
 
   /** Counter Zone : tire une balle si l'arme en a et si sa cadence le permet ; à vide, le clic à vide (une fois par appui). */
@@ -675,7 +693,7 @@ export class SkinViewer {
     if (!rig) return
     const loop = rig.idleLoop
     const repos = loop ? samplePose(loop, (now / 1000) % loop.duration) : rig.vide ?? rig.idle
-    poseRig(rig.parts, handIK(this.enchainement.poser(repos, performance.now())), rig.weapon, rig.bind)
+    poseRig(rig.parts, this.enchainement.poser(repos, performance.now(), this.couteauTenu), rig.weapon, rig.bind)
   }
 
   /** Advances the playing inspect (its clips one after another) to `now` (ms); at its end the idle pose comes back. */
@@ -684,7 +702,7 @@ export class SkinViewer {
     if (!rig || !this.inspectClips || this.inspectStart === null) { this.inspectStart = null; return }
     let t = (now - this.inspectStart) / 1000
     for (const clip of this.inspectClips) {
-      if (t < clip.duration) { poseRig(rig.parts, handIK(this.enchainement.poser(poseDuClip(clip, t, rig.idle), now)), rig.weapon, rig.bind); return }
+      if (t < clip.duration) { poseRig(rig.parts, this.enchainement.poser(poseDuClip(clip, t, rig.idle), now, this.couteauTenu), rig.weapon, rig.bind); return }
       t -= clip.duration
     }
     this.inspectStart = null
@@ -1237,6 +1255,7 @@ export class SkinViewer {
     this.inspectStart = null
     this.inspectClips = null
     this.enchainement.oublier()
+    this.prochainCoup = 0
     this.gloveLookItem = null
     this.holder.position.set(0, 0, 0)
     this.holder.rotation.set(0, 0, 0)

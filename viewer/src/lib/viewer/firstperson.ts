@@ -23,7 +23,7 @@ const toGltf = (m: THREE.Matrix4) => CM.clone().multiply(m).multiply(CM_INV)
 
 const local = (t: number[], q: number[]) => new THREE.Matrix4().compose(new THREE.Vector3(...t), new THREE.Quaternion(...q), new THREE.Vector3(1, 1, 1))
 
-function worlds(pose: BonePose): THREE.Matrix4[] {
+export function worlds(pose: BonePose): THREE.Matrix4[] {
   const out: THREE.Matrix4[] = []
   pose.pose.forEach(([t, q], i) => {
     const m = local(t, q)
