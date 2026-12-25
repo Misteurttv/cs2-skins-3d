@@ -26,6 +26,8 @@ Aucun compte, aucun mot de passe, aucune clé. Le jeu est seulement **lu**, jama
    10. **les animations en main** : le couteau dans la main avec les gants, comme en jeu. Le logiciel fabrique (ou complète)
       les couteaux, les gants et les bras des agents, puis leurs animations : **sortie** du couteau (touche 3), **inspect**
       (F, et de temps en temps un **inspect rare**), **coups** (clic gauche / clic droit) et l'**inspect des gants** (G).
+      Et **toutes les armes** déjà fabriquées, M4A1-S et USP-S comprises : sortie, inspect, **tir** et **recharge**. Leurs skins ne
+      sont pas refaits.
       Et les **fonds de map** si tu as mis des captures dans `C:\CounterZone-3D\references` (voir plus bas).
       **TOUT** (choix 1) fait aussi tout ça.
 4. Pendant le travail, le **pourcentage** et le temps restant s'affichent (ex. `[ 42 %] textures : 630/1500 (encore ~12 min)`).
@@ -57,7 +59,7 @@ Anubis, Nuke, Overpass, Vertigo, Cache, Train, Italy, Office, Baggage, Warehouse
 Une capture qui ne marche pas est notée dans `fonds-ratees.json` ; les autres sont gardées.
 
 **À m'envoyer après le choix 10** : le `rapport.zip`. Il contient `firstperson/animations-diagnostic.json`, la liste des
-animations trouvées dans ton jeu : s'il en manque une (sortie, inspect rare, inspect des gants), je règle le choix avec.
+animations trouvées dans ton jeu : s'il en manque une (sortie, tir, recharge, inspect rare, inspect des gants), je règle le choix avec.
 
 ### Si Windows bloque le logiciel
 Le logiciel compile son outil de lecture sur ton PC, et cet outil n'est pas signé. Le **Contrôle intelligent des applications** de Windows 11 (actif surtout sur les PC installés récemment) peut donc le bloquer, avec le message « Une stratégie de contrôle d'application a bloqué ce fichier ». Ça ne casse rien : le logiciel s'arrête simplement avec ce message.
