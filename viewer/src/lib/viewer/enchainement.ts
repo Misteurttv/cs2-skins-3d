@@ -1,14 +1,18 @@
 // Counter Zone : l'enchaînement des animations en main. Une nouvelle animation part de la pose où sont les mains, au lieu
 // de sauter à sa première image : on passe de l'une à l'autre en un instant (plus court pour un tir, qui doit rester net).
 import * as THREE from 'three'
-import { handIK, worlds, type BonePose, type InspectClip, type ViewmodelPose } from './firstperson'
-import { poseDuClip } from './armes-en-main'
+import { handIK, worlds, type BonePose, type ViewmodelPose } from './firstperson'
 
 /** Durée du passage (secondes) selon ce qui commence. 0 : tout de suite (l'arme sort de sous l'écran). */
 export const PASSAGE: Record<string, number> = { tir: 0.05, coup: 0.1, 'coup-lourd': 0.1, inspect: 0.2, secret: 0.2, recharge: 0.18, silencieux: 0.18, gants: 0.16, sortie: 0, repos: 0.22 }
-/** Un couteau déjà regardé qu'on regarde à nouveau : le passage est plus court. Le bras gauche, lui, ne recommence pas : il continue de descendre jusqu'à son point le plus bas (cherché dans les
- *  `bas` premières secondes), et y attend que le mouvement le rattrape. Il ne remonte donc pas à chaque F. */
-export const REPRISE = { passage: 0.12, bas: 0.7 }
+/**
+ * F pendant l'inspection, comme dans le jeu (mesuré image par image sur huit couteaux) : le geste ne repart pas des mains au
+ * repos, il reprend à `entree` secondes (la main gauche est déjà sortie), en un passage court depuis là où sont les mains.
+ * F resté appuyé tient donc la pose au lieu de la secouer.
+ */
+export const REPRISE = { entree: 0.17, passage: 0.15 }
+/** R lâche l'inspection : sans nouveau F dans ce délai (secondes), les mains reviennent au repos. */
+export const RELACHE = 0.12
 /** Le temps entre deux coups de couteau (secondes) : on peut cliquer aussi vite qu'on veut, les coups se suivent. */
 export const RYTHME_COUPS = { coup: 0.4, 'coup-lourd': 1 }
 
@@ -54,8 +58,6 @@ export function decaler(a: BonePose, b0: BonePose, b: BonePose): BonePose {
   ] as [number[], number[], number]) }
 }
 
-/** Un os du bras gauche (le point qu'il vise sur l'arme, « wpnHand_L », n'en est pas un). */
-const brasGauche = (os: string): boolean => /_L(_|\d|$)/.test(os) && !os.startsWith('wpn')
 const m1 = new THREE.Matrix4(), echelle = new THREE.Vector3()
 const enPose = (m: THREE.Matrix4): [THREE.Vector3, THREE.Quaternion] => { const t = new THREE.Vector3(), r = new THREE.Quaternion(); m.decompose(t, r, echelle); return [t, r] }
 
@@ -83,16 +85,13 @@ export class Enchainement {
   /** Un tir : la pose de sa première image, pour que son recul ne soit pas retenu (voir `decaler`). */
   private elan = false
   private premiere: ViewmodelPose | null = null
-  /** Le bras gauche d'un couteau regardé à nouveau : où il en est dans le clip (`de`, à l'instant `le`) et son point le plus bas. */
-  private gauche: { clip: InspectClip; de: number; le: number; bas: number } | null = null
   /** La dernière pose montrée : le point de départ de la prochaine animation. */
   private montree: ViewmodelPose | null = null
 
   /** Une animation (ou le retour au repos) commence à l'instant `t` (ms). */
-  commencer(t: number, secondes: number, gauche: Enchainement['gauche'] = null, elan = false): void {
+  commencer(t: number, secondes: number, elan = false): void {
     this.elan = elan
     this.premiere = null
-    this.gauche = gauche
     this.sens.clear()
     this.depart = secondes > 0 ? this.montree : null
     this.debut = t
@@ -123,33 +122,7 @@ export class Enchainement {
     }))
   }
 
-  /** La pose d'un clip de couteau à `s` secondes, à l'instant `t` (ms) ; son bras gauche peut être en avance (voir REPRISE). */
-  poseCouteau(clip: InspectClip, s: number, t: number, repos: ViewmodelPose): ViewmodelPose {
-    const pose = poseDuClip(clip, s, repos), g = this.gauche
-    if (!g || g.clip !== clip) return pose
-    const la = Math.min(g.bas, g.de + (t - g.le) / 1000)
-    if (la <= s) { this.gauche = null; return pose }
-    const bras = handIK(poseDuClip(clip, la, repos)).viewmodel, ici = handIK(pose)
-const vm: BonePose = { ...ici.viewmodel, pose: ici.viewmodel.pose.map((p, i) => (brasGauche(ici.viewmodel.bones[i]) ? bras.pose[i] : p)) }
-    /** Le point que vise la main gauche est accroché au couteau : on le remet là où elle est, pour qu'elle y reste. */
-    const but = vm.bones.indexOf('wpnHand_L'), wpn = vm.bones.indexOf('wpn'), W = worlds(vm)
-    if (but >= 0 && wpn >= 0) { const [p, r] = enPose(m1.copy(W[wpn]).invert().multiply(W[vm.bones.indexOf('hand_L')])); vm.pose[but] = [p.toArray(), r.toArray(), 1] }
-    return { ...ici, viewmodel: vm }
-  }
-
-  /** Le couteau, déjà regardé depuis `s` secondes, l'est à nouveau à l'instant `t` (ms) : `clip` repart de son début, sauf le bras gauche. */
-  reprendre(clip: InspectClip, s: number, t: number, repos: ViewmodelPose): void {
-    const hauteur = (q: number): number => {
-      const v = handIK(poseDuClip(clip, q, repos)).viewmodel, p = new THREE.Vector3().setFromMatrixPosition(worlds(v)[v.bones.indexOf('hand_L')])
-      return p.z / p.x
-    }
-    let bas = this.gauche?.clip === clip ? this.gauche.bas : 0
-    if (!bas) for (let k = 0, mini = Infinity; k <= 14; k++) { const q = (REPRISE.bas * k) / 14, h = hauteur(q); if (h < mini - 1e-3) { mini = h; bas = q } }
-    const g = this.gauche, de = Math.min(bas, g?.clip === clip ? Math.max(s, g.de + (t - g.le) / 1000) : s)
-    this.commencer(t, REPRISE.passage, { clip, de, le: t, bas })
-  }
-
   oublier(): void {
-    this.depart = this.montree = this.gauche = null
+    this.depart = this.montree = null
   }
 }

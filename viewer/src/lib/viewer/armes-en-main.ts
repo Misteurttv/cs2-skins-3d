@@ -45,7 +45,7 @@ export class Recharges {
 
 /** Ce que la vue en main raconte à la page : l'animation qui commence (pour les sons), les balles, le clic à vide. */
 export type EvenementEnMain =
-  | { genre: 'tir' | 'coup' | 'coup-lourd' | 'recharge' | 'silencieux' | 'inspect' | 'secret' | 'sortie' | 'gants'; clips: { clip: string; duree: number; de: number; a: number }[]; balles?: number }
+  | { genre: 'tir' | 'coup' | 'coup-lourd' | 'recharge' | 'silencieux' | 'inspect' | 'secret' | 'sortie' | 'gants'; /** L'instant du clip où elle commence (secondes). */ depuis?: number; clips: { clip: string; duree: number; de: number; a: number }[]; balles?: number }
   | { genre: 'vide' | 'balles'; balles: number }
   | { genre: 'fin' | 'arret' }
 

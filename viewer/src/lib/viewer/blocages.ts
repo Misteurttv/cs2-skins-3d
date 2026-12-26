@@ -1,10 +1,7 @@
 // Counter Zone : quand le jeu refuse de relancer l'inspection. Chaque animation de CS2 porte ses moments bloqués
 // (WPN_BLOCK_INSPECT, en secondes, relevés dans les fichiers sortis par le logiciel) : F y est ignoré, le geste en cours
-// continue. C'est ce qui rend le « spam » de F fluide en jeu.
+// continue. Les autres couteaux n'en ont pas. C'est ce qui rend le « spam » de F fluide en jeu.
 type Moments = [number, number][]
-
-/** Sans moment écrit au début du clip : juste de quoi ne pas trembler quand on appuie très vite. */
-const MINIMUM = 0.3
 
 const INSPECTIONS: Record<string, Moments> = {
   lookat01_butterfly: [[0, 0.67]],
@@ -25,8 +22,8 @@ const TIRS: Record<string, number> = {
   heavy_miss1_karambit: 0.53, heavy_miss1_falchion: 0.2, heavy_miss1_kukri: 0.1,
 }
 
-/** L'inspection est-elle bloquée, `t` secondes après le début du geste `genre` (le clip `clip`) ? */
+/** L'inspection est-elle bloquée, à `t` secondes du geste `genre` (le clip `clip`) ? */
 export function inspectionBloquee(genre: string | null, clip: string, t: number): boolean {
-  if (genre === 'inspect' || genre === 'secret') return t < MINIMUM || (INSPECTIONS[clip] ?? []).some(([a, b]) => t >= a && t < b)
+  if (genre === 'inspect' || genre === 'secret') return (INSPECTIONS[clip] ?? []).some(([a, b]) => t >= a && t < b)
   return t < (genre && genre in GESTES ? TIRS[clip] ?? GESTES[genre] : 0)
 }

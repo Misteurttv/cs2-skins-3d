@@ -12,7 +12,8 @@ import { GAME_ROOT, VIEWER_DATA } from '@/lib/data/catalog'
 import { PatchLayer, type AgentPatch } from '@/lib/viewer/agent-patches'
 import { DeuxPistolets } from './deux-pistolets'
 import { inspectionBloquee } from './blocages'
-import { Enchainement, PASSAGE, RYTHME_COUPS } from './enchainement'
+import { rangerBras } from './bras-hors-champ'
+import { Enchainement, PASSAGE, RELACHE, REPRISE, RYTHME_COUPS } from './enchainement'
 import { boucleDeRepos, Chargeur, poseDuClip, Recharges, tranche, type EvenementEnMain } from './armes-en-main'
 import { attackLabel, AUTO_CYCLE, hasLightSwing, primaryAttacks, secondaryAttack, sortAttacks, type AttackEntry, type AttackInfo } from '@/lib/data/attacks'
 import { loadPatches } from '@/lib/data/patches'
@@ -393,8 +394,8 @@ export class SkinViewer {
     this.fpRig = rig
     /** A newly drawn knife's light swings start from the first. */
     this.attackNext = 0
-    /** Counter Zone : le premier tir d'une arme part tout de suite (son clip est déjà là). */
-    if (attacks.some((a) => /^shoot/.test(a.name))) this.preloadSwings()
+    /** Counter Zone : le premier tir ou le premier coup part tout de suite (son clip est déjà là). */
+    if (attacks.length) this.preloadSwings()
     poseRig(rig.parts, handIK(pose), rig.weapon, rig.bind)
     this.weaponRoot = weapon
     this.fpGlove = glove
@@ -502,8 +503,8 @@ export class SkinViewer {
   }
   /** Counter Zone : ce qui joue (null : le repos). */
   private enCours: string | null = null
-  /** Counter Zone : l'inspection arrêtée par R : quand (ms), et où elle en était (secondes). */
-  private arret: { le: number; a: number } | null = null
+  /** Counter Zone : R a lâché l'inspection à cet instant (ms) ; sans nouveau F, les mains reviennent au repos (stepInspect). */
+  private relache: number | null = null
 
   /** Counter Zone : le jeu refuse-t-il l'inspection en ce moment ? */
   private get inspectionRefusee(): boolean {
@@ -517,15 +518,14 @@ export class SkinViewer {
     else this.inspect()
   }
 
-  /** Counter Zone : la touche R d'un couteau : arrête l'inspection, les mains reviennent au repos en douceur. */
+  /** Counter Zone : une inspection (F ou secrète) est en cours. */
+  private get enInspection(): boolean {
+    return this.inspectStart !== null && (this.enCours === 'inspect' || this.enCours === 'secret')
+  }
+
+  /** Counter Zone : la touche R d'un couteau : lâche l'inspection. Un F juste après la relance sans retour au repos. */
   arreterInspection(): void {
-    if (this.inspectStart === null || (this.enCours !== 'inspect' && this.enCours !== 'secret') || this.inspectionRefusee) return
-    const now = performance.now()
-    this.arret = { le: now, a: (now - this.inspectStart) / 1000 }
-    this.inspectStart = null
-    this.inspectClips = null
-    this.enchainement.commencer(now, PASSAGE.repos)
-    this.surEnMain?.({ genre: 'arret' })
+    if (this.enInspection && !this.inspectionRefusee) this.relache ??= performance.now()
   }
 
   /** Counter Zone : lance une suite de clips depuis le début, à la place de ce qui joue. */
@@ -534,17 +534,16 @@ export class SkinViewer {
     /** Regarder l'arme arrête la recharge : les balles ne reviennent que si le geste va jusqu'au chargeur remis. */
     if (regard(genre) || genre === 'gants' || genre === 'silencieux') this.chargeur.annuler()
     const now = performance.now()
-    /** Le couteau est encore regardé (ou vient d'être rabaissé) : on repart de là où sont les mains. */
-    const depuis = !this.couteauTenu || !regard(genre) ? null : this.inspectStart !== null && regard(this.enCours) ? (now - this.inspectStart) / 1000 : this.arret && now - this.arret.le < 250 ? this.arret.a : null
-    if (depuis !== null) this.enchainement.reprendre(clips[0], depuis, now, this.fpRig!.idle)
-    else this.enchainement.commencer(now, PASSAGE[genre] ?? 0, null, genre === 'tir')
-    this.arret = null
+    /** F pendant l'inspection : elle reprend un peu après son début, sans repasser par le repos. */
+    const reprise = regard(genre) && this.enInspection
+    this.enchainement.commencer(now, reprise ? REPRISE.passage : PASSAGE[genre] ?? 0, genre === 'tir')
+    this.relache = null
     this.deuxPistolets.commencer(clips[0], now)
     this.inspectClips = clips
     this.enCours = genre
     if (this.fpRig?.weapon) this.fpRig.weapon.visible = armeVisible
-    this.inspectStart = now
-    this.surEnMain?.({ genre, clips: clips.map((c) => ({ clip: c.clip, duree: c.duration, de: c.de ?? 0, a: c.a ?? 1 })), ...(this.chargeur.taille && { balles: this.chargeur.balles }) })
+    this.inspectStart = reprise ? now - REPRISE.entree * 1000 : now
+    this.surEnMain?.({ genre, ...(reprise && { depuis: REPRISE.entree }), clips: clips.map((c) => ({ clip: c.clip, duree: c.duration, de: c.de ?? 0, a: c.a ?? 1 })), ...(this.chargeur.taille && { balles: this.chargeur.balles }) })
   }
 
   /** Counter Zone : tire une balle si l'arme en a et si sa cadence le permet ; à vide, le clic à vide (une fois par appui). */
@@ -721,22 +720,34 @@ export class SkinViewer {
     this.jouer(rig.gloveInspect, 'gants', false)
   }
 
+  /** Counter Zone : pose les mains et ce qu'elles tiennent ; un couteau range les bras dont la main est hors de l'écran. */
+  private poserMains(rig: FirstPersonRig, pose: ViewmodelPose): void {
+    poseRig(rig.parts, this.couteauEnMain ? { ...pose, viewmodel: rangerBras(pose.viewmodel) } : pose, rig.weapon, rig.bind)
+  }
+
   /** Poses the animated idle at `now` (ms), looping; a still idle only while the hands are coming back to it. */
   private stepIdle(now: number): void {
     const rig = this.fpRig
     if (!rig) return
     const loop = rig.idleLoop
     const repos = loop ? samplePose(loop, (now / 1000) % loop.duration) : rig.vide ?? rig.idle
-    poseRig(rig.parts, this.enchainement.poser(repos, performance.now(), this.couteauTenu), rig.weapon, rig.bind)
+    this.poserMains(rig, this.enchainement.poser(repos, performance.now(), this.couteauTenu))
   }
 
   /** Advances the playing inspect (its clips one after another) to `now` (ms); at its end the idle pose comes back. */
   private stepInspect(now: number): void {
     const rig = this.fpRig
     if (!rig || !this.inspectClips || this.inspectStart === null) { this.inspectStart = null; return }
+    if (this.relache !== null && now - this.relache >= RELACHE * 1000) {
+      this.relache = this.inspectStart = this.inspectClips = null
+      this.enchainement.commencer(now, PASSAGE.repos)
+      this.surEnMain?.({ genre: 'arret' })
+      this.stepIdle(now)
+      return
+    }
     let t = (now - this.inspectStart) / 1000
     for (const clip of this.inspectClips) {
-      if (t < clip.duration) { poseRig(rig.parts, this.enchainement.poser(this.couteauTenu ? this.enchainement.poseCouteau(clip, t, now, rig.idle) : this.deuxPistolets.poser(poseDuClip(clip, t, rig.idle), clip, now, rig.idle), now, this.couteauTenu), rig.weapon, rig.bind); return }
+      if (t < clip.duration) { this.poserMains(rig, this.enchainement.poser(this.deuxPistolets.poser(poseDuClip(clip, t, rig.idle), clip, now, rig.idle), now, this.couteauTenu)); return }
       t -= clip.duration
     }
     this.inspectStart = null
@@ -1291,7 +1302,7 @@ export class SkinViewer {
     this.enchainement.oublier()
     this.deuxPistolets.oublier()
     this.prochainCoup = 0
-    this.arret = null
+    this.relache = null
     this.gloveLookItem = null
     this.holder.position.set(0, 0, 0)
     this.holder.rotation.set(0, 0, 0)
