@@ -362,7 +362,7 @@ export class WeaponAttachments {
       if (!mesh) return
       const index = group ? group.children.filter((c) => c instanceof THREE.Mesh).indexOf(o) : 0
       const key = `${mesh}#${index}`
-      if (byKey[key]) { o.material = byKey[key].material; byKey[key].attach?.(o) }
+      if (byKey[key]) { o.material = byKey[key].material; byKey[key].attach?.(o, model) }
       if (/chain/i.test(def.materials[key]?.vmat ?? '')) chain = o
     })
     return { model, parts, chain }

@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { CHARM_PATTERN_MAX, type CharmMaterial } from '@/lib/data/attachments'
 import type { TextureSource } from '@/lib/viewer/textures'
 import { gameNormalScale } from '@/lib/materials/normal-map'
+import { compilerFormule } from '@/lib/materials/charm-expr'
+import { centreDuLiquide, Liquide, niveaux } from '@/lib/viewer/liquide'
 import { STICKER_GLSL, setStickerUniforms, stickerUniforms, type StickerDef, type StickerTextures } from '@/lib/materials/sticker'
 
 export interface CharmPart {
@@ -9,7 +11,7 @@ export interface CharmPart {
   /** The charm's pattern (0–100000): drives the material's dynamic parameters. */
   setSeed: (seed: number) => void
   /** Called with each mesh drawn with this material. */
-  attach?: (mesh: THREE.Mesh) => void
+  attach?: (mesh: THREE.Mesh, model?: THREE.Object3D) => void
   /** Materials with F_STICKERS (the sticker slab): the sticker shown, or none. */
   setSticker?: (s: { def: StickerDef; textures: StickerTextures } | null) => void
 }
@@ -18,16 +20,6 @@ const num = (v: string | undefined, d: number) => (v === undefined || v === '' |
 const vec = (v: string | undefined, d: number[]) => {
   const xs = (v ?? '').replace(/[[\]]/g, ' ').trim().split(/\s+/).filter(Boolean).map(Number)
   return xs.length ? xs : d
-}
-
-/** VFX helpers the charms' dynamic expressions use. */
-const EXPR_FUNCS = {
-  lerp: (a: number, b: number, t: number) => a + (b - a) * t,
-  frac: (x: number) => x - Math.floor(x),
-  pow: Math.pow, abs: Math.abs, sin: Math.sin, cos: Math.cos, min: Math.min, max: Math.max, sqrt: Math.sqrt,
-  clamp: (x: number, a: number, b: number) => Math.min(b, Math.max(a, x)),
-  saturate: (x: number) => Math.min(1, Math.max(0, x)),
-  float2: (...a: number[]) => a, float3: (...a: number[]) => a, float4: (...a: number[]) => a,
 }
 
 const AXES: Record<string, number> = { x: 0, y: 1, z: 2, w: 3 }
@@ -52,18 +44,7 @@ function atRest(src: string): string {
  */
 export function compileCharmExpr(src: string): ((seed: number) => number | number[]) | null {
   const body = atRest(src.replace(/\\n/g, '\n')).replace(/\$KeychainSeed/gi, 'S')
-  if (body.includes('$') || /[^\w\s.,;:+\-*/%()<>=!?&|]/.test(body)) return null
-  const names = new Set(body.match(/[A-Za-z_]\w*/g) ?? [])
-  const locals = [...names].filter((n) => n !== 'S' && n !== 'return' && !(n in EXPR_FUNCS))
-  if (locals.some((n) => !new RegExp(`\\b${n}\\s*=[^=]`).test(body))) return null
-  try {
-    const fn = new Function('S', ...Object.keys(EXPR_FUNCS), `let ${locals.length ? locals.join(',') : '_'};\n${body}`)
-    const f = (s: number) => fn(s, ...Object.values(EXPR_FUNCS)) as number | number[]
-    f(0.5)
-    return f
-  } catch {
-    return null
-  }
+  return body.includes('$') ? null : compilerFormule(body)
 }
 
 /** Scalar / vector values a charm material reads (vmat value, then the pattern's dynamic expression). */
@@ -93,7 +74,7 @@ const CHARM_GLSL = `
   uniform vec4 uIrid;        // scale, strength, hue shift
   uniform vec4 uLiquid;      // level 0–1, brightness, hue (radians), sharpness
   uniform vec2 uLiquidGlass; // fresnel glass thickness, inner glow
-  uniform vec3 uLiquidColor; uniform vec3 uLiquidLevels; uniform vec4 uLiquidMisc; uniform sampler2D uLiquidMask;
+  uniform vec3 uLiquidColor; uniform vec3 uLiquidLevels; uniform vec3 uLiquidUp; uniform vec3 uLiquidCenter; uniform vec2 uLiquidWave; uniform vec4 uLiquidMisc; uniform sampler2D uLiquidMask;
   uniform int uStCount;
   varying vec3 vLocalPos;
   varying vec2 vStUv;
@@ -159,7 +140,10 @@ export async function charmMaterial(def: CharmMaterial, t: TextureSource, liquid
     uPearl: { value: 0 }, uGlitterN: { value: glitterN }, uGlitter: { value: new THREE.Vector4() }, uIrid: { value: new THREE.Vector4() },
     uLiquid: { value: new THREE.Vector4() }, uLiquidColor: { value: new THREE.Vector3() },
     uLiquidLevels: { value: new THREE.Vector3(...vec(p.g_vLiquidLevelUpwardsMinMidMax, [-1, 0, 1]).slice(0, 3)) },
-    uLiquidMisc: { value: new THREE.Vector4(num(p.g_flBrightenEmptyArea, 0), num(p.g_flMaskMinimum, 0), num(p.g_flMaskMaximum, 1), liquidSurface?.[2] ?? 0) },
+    uLiquidMisc: { value: new THREE.Vector4(num(p.g_flBrightenEmptyArea, 0), num(p.g_flMaskMinimum, 0), num(p.g_flMaskMaximum, 1), 0) },
+    /** Le haut pour le liquide, son centre (mètres) et ses vagues (hauteur en pouces, avancée) : voir liquide.ts. */
+    uLiquidUp: { value: new THREE.Vector3(0, 1, 0) }, uLiquidCenter: { value: new THREE.Vector3() }, uLiquidWave: { value: new THREE.Vector2() },
+    uVersCharm: { value: new THREE.Matrix4() },
     uLiquidGlass: { value: new THREE.Vector2(num(p.g_flFresnelGlassThickness, 0.2), 0) },
     uLiquidMask: { value: liquidMask ?? t.blank },
     ...st,
@@ -188,8 +172,8 @@ export async function charmMaterial(def: CharmMaterial, t: TextureSource, liquid
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u)
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vLocalPos;\nattribute vec2 uvSticker;\nvarying vec2 vStUv;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLocalPos = position;\nvStUv = uvSticker;')
+      .replace('#include <common>', '#include <common>\nuniform mat4 uVersCharm;\nvarying vec3 vLocalPos;\nattribute vec2 uvSticker;\nvarying vec2 vStUv;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLocalPos = (uVersCharm * vec4(position, 1.0)).xyz;\nvStUv = uvSticker;')
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         ${CHARM_GLSL}
@@ -222,7 +206,9 @@ export async function charmMaterial(def: CharmMaterial, t: TextureSource, liquid
             float L = uLiquid.x;
             float above = mix(mix(uLiquidLevels.x, uLiquidLevels.y, clamp(L * 2.0, 0.0, 1.0)), uLiquidLevels.z, clamp((L - 0.5) * 2.0, 0.0, 1.0));
             float mask = clamp((texture2D(uLiquidMask, vMapUv).r - uLiquidMisc.y) / (uLiquidMisc.z + 0.001), 0.0, 1.0);
-            float depth = vLocalPos.y / 0.0254 - (uLiquidMisc.w + above);
+            vec3 lp = (vLocalPos - uLiquidCenter) / 0.0254;
+            above += uLiquidWave.x * (sin(lp.x * 5.0 + uLiquidWave.y) + sin(lp.z * 6.3 - uLiquidWave.y * 1.3));
+            float depth = dot(lp, uLiquidUp) - above;
             float liquid = 1.0 - clamp(depth * uLiquid.w * mask * 0.25, 0.0, 1.0);
             float wet = clamp(liquid * mask, 0.0, 1.0);
             float ndv = abs(dot(normalize(vNormal), normalize(vViewPosition)));
@@ -321,7 +307,30 @@ export async function charmMaterial(def: CharmMaterial, t: TextureSource, liquid
     }
     apply()
   }
-  const attach = (mesh: THREE.Mesh) => {
+  /** Counter Zone : le liquide suit la vue, une fois par image (les morceaux du charm partagent le même matériau). */
+  const eau = liquid ? new Liquide() : null
+  const plein = { droit: vec(p.g_vLiquidLevelUpwardsMinMidMax, [-1, 0, 1]), couche: vec(p.g_vLiquidLevelSidewardsMinMidMax, [-0.7, 0, 0.7]), envers: vec(p.g_vLiquidLevelDownwardsMinMidMax, [-1, 0, 1]) }
+  const boite = new THREE.Box3()
+  const versCharm = new THREE.Matrix4(), hautVu = new THREE.Vector3(), Q = new THREE.Quaternion(), q = new THREE.Quaternion()
+  const suivre = (mesh: THREE.Mesh, model: THREE.Object3D) => {
+    model.updateWorldMatrix(true, true)
+    const vers = () => versCharm.copy(model.matrixWorld).invert().multiply(mesh.matrixWorld)
+    mesh.geometry.computeBoundingBox()
+    boite.union(mesh.geometry.boundingBox!.clone().applyMatrix4(vers()))
+    ;(u.uLiquidCenter.value as THREE.Vector3).copy(centreDuLiquide(liquidSurface, p.g_flLiquidCenterOffset ? vec(p.g_flLiquidCenterOffset, [0, 0, 0]) : undefined, boite))
+    mesh.onBeforeRender = (_r, _s, camera) => {
+      ;(u.uVersCharm.value as THREE.Matrix4).copy(vers())
+      hautVu.set(0, 1, 0).transformDirection(camera.matrixWorld).transformDirection(versCharm.copy(model.matrixWorld).invert())
+      model.getWorldQuaternion(q)
+      const maintenant = performance.now()
+      eau!.avancer(maintenant, hautVu, camera.getWorldQuaternion(Q).invert().multiply(q))
+      ;(u.uLiquidUp.value as THREE.Vector3).copy(eau!.haut)
+      niveaux(plein, eau!.haut, u.uLiquidLevels.value as THREE.Vector3)
+      ;(u.uLiquidWave.value as THREE.Vector2).set(eau!.agitation * 0.045, (maintenant / 1000) * 9 % (Math.PI * 200))
+    }
+  }
+  const attach = (mesh: THREE.Mesh, model?: THREE.Object3D) => {
+    if (eau && model) suivre(mesh, model)
     const g = mesh.geometry
     if (!g.getAttribute('uvSticker')) g.setAttribute('uvSticker', g.getAttribute('uv1') ?? g.getAttribute('uv') ?? new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count * 2), 2))
   }
