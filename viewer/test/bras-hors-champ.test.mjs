@@ -20,3 +20,8 @@ test('une main sortie par le bas ou de son côté : son bras seul descend', () =
 test('une main sortie par le haut ou de l\'autre côté : le bras reste', () => {
   for (const g of [[20, 0, 40], [20, -50, 0]]) { const p = pose(g, milieu); assert.equal(rangerBras(p), p) }
 })
+test('avec un FOV plus large, une main encore visible ne fait pas descendre son bras', () => {
+  const p = pose([20, 0, -13], milieu)
+  assert.notEqual(rangerBras(p, 68), p); assert.equal(rangerBras(p, 90), p)
+  assert.ok(rangerBras(pose([20, 0, -40], milieu), 90).pose[0][0][2] < -54)
+})

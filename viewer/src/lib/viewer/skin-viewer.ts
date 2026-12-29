@@ -722,7 +722,7 @@ export class SkinViewer {
 
   /** Counter Zone : pose les mains et ce qu'elles tiennent ; un couteau range les bras dont la main est hors de l'écran. */
   private poserMains(rig: FirstPersonRig, pose: ViewmodelPose): void {
-    poseRig(rig.parts, this.couteauEnMain ? { ...pose, viewmodel: rangerBras(pose.viewmodel) } : pose, rig.weapon, rig.bind)
+    poseRig(rig.parts, this.couteauEnMain ? { ...pose, viewmodel: rangerBras(pose.viewmodel, this.viewmodel.fov) } : pose, rig.weapon, rig.bind)
   }
 
   /** Poses the animated idle at `now` (ms), looping; a still idle only while the hands are coming back to it. */
