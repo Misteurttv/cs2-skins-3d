@@ -131,15 +131,12 @@ function twistAngle(q: THREE.Quaternion, axis: THREE.Vector3): number {
   return 2 * Math.atan2(p, q.w)
 }
 
-/**
- * Per model bone: the skinning matrix (glTF space) taking the bind pose to the animation's pose. Bones the animation
- * names take its pose. The rest (twist bones, scapulae, jiggle bones) follow their parent's deformation — not its
- * frame: an animation skeleton's rest axes can differ a little from the model's (the third-person UI clips against
- * an agent's own skeleton), and a child placed in the parent's frame would then slide off (stretched sleeves) — and
- * the twist bones also take their share of their target's roll, as the model's CTiltTwistConstraints do in game,
- * measured the same way (the target's deformation relative to its parent's, in the target's bind frame).
- */
-export function skinMatrices(arms: ArmsSkeleton, vm: ViewmodelPose): THREE.Matrix4[] {
+/** Counter Zone : ce qui ne change jamais d'une image à l'autre pour un squelette (sa pose de repos, ses os par nom). */
+interface Repos { n: number; bind: THREE.Matrix4[]; inverse: THREE.Matrix4[]; index: Map<string, number>; twist: Map<string, TwistConstraint> }
+const repos = new WeakMap<ArmsSkeleton, Repos>()
+function reposDe(arms: ArmsSkeleton): Repos {
+  const connu = repos.get(arms)
+  if (connu && connu.n === arms.bones.length) return connu
   /** Model-space bind per bone; a parent may come after its child (ancestors appended by adoptAncestors). */
   const bind: THREE.Matrix4[] = []
   const bindOf = (i: number): THREE.Matrix4 => {
@@ -150,19 +147,47 @@ export function skinMatrices(arms: ArmsSkeleton, vm: ViewmodelPose): THREE.Matri
     return bind[i]
   }
   arms.bones.forEach((_, i) => bindOf(i))
+  const r: Repos = {
+    n: arms.bones.length, bind, inverse: bind.map((m) => m.clone().invert()),
+    index: new Map(arms.bones.map((name, i) => [name, i])), twist: new Map((arms.twists ?? []).map((c) => [c.bone, c])),
+  }
+  repos.set(arms, r)
+  return r
+}
+/** Les os d'une animation par nom (le premier s'il y en a deux, comme `indexOf`). */
+const parNom = new WeakMap<string[], Map<string, number>>()
+function rangs(bones: string[]): Map<string, number> {
+  let m = parNom.get(bones)
+  if (!m || m.size > bones.length) {
+    m = new Map()
+    bones.forEach((b, i) => { if (!m!.has(b)) m!.set(b, i) })
+    parNom.set(bones, m)
+  }
+  return m
+}
+
+/**
+ * Per model bone: the skinning matrix (glTF space) taking the bind pose to the animation's pose. Bones the animation
+ * names take its pose. The rest (twist bones, scapulae, jiggle bones) follow their parent's deformation — not its
+ * frame: an animation skeleton's rest axes can differ a little from the model's (the third-person UI clips against
+ * an agent's own skeleton), and a child placed in the parent's frame would then slide off (stretched sleeves) — and
+ * the twist bones also take their share of their target's roll, as the model's CTiltTwistConstraints do in game,
+ * measured the same way (the target's deformation relative to its parent's, in the target's bind frame).
+ */
+export function skinMatrices(arms: ArmsSkeleton, vm: ViewmodelPose): THREE.Matrix4[] {
+  const { bind, inverse, index, twist } = reposDe(arms)
   const vmWorld = worlds(vm.viewmodel)
-  const index = new Map(arms.bones.map((name, i) => [name, i]))
-  const twist = new Map((arms.twists ?? []).map((c) => [c.bone, c]))
+  const vmIndex = rangs(vm.viewmodel.bones)
   const posed: (THREE.Matrix4 | undefined)[] = []
   /** A bone's deformation (Source space): its pose × its inverse bind. */
-  const deform = (i: number) => pose(i).clone().multiply(bind[i].clone().invert())
+  const deform = (i: number) => pose(i).clone().multiply(inverse[i])
 
   const pose = (i: number): THREE.Matrix4 => {
     const known = posed[i]
     if (known) return known
     const name = arms.bones[i]
     /** The viewmodel's bone of the same name (the game bone-merges by name); a bone it lacks (twist, scapula…) follows its parent. */
-    const j = vm.viewmodel.bones.indexOf(name)
+    const j = vmIndex.get(name) ?? -1
     const parent = arms.parents[i]
     let m: THREE.Matrix4
     if (j >= 0) m = vmWorld[j].clone()
@@ -208,7 +233,7 @@ export function skinMatrices(arms: ArmsSkeleton, vm: ViewmodelPose): THREE.Matri
     return m
   }
 
-  return arms.bones.map((_, i) => toGltf(pose(i).clone().multiply(bind[i].clone().invert())))
+  return arms.bones.map((_, i) => toGltf(deform(i)))
 }
 
 /** A weapon model's bind pose of the bone its mesh hangs from (model space, Source units; build_firstperson.py). */
@@ -278,46 +303,125 @@ export class SkinnedGeometry {
   }
   private fitPicks?: { near: THREE.Vector3; picks: number[] }
 
-  /** Blends the vertices into the pose given by `skin` (one matrix per joint, glTF space). */
+  /**
+   * Counter Zone : les sommets confondus (même place, normale, tangente et mêmes os) ne sont calculés qu'une fois. La
+   * géométrie n'est pas indexée : un même point y revient 3 à 6 fois. `rang` : sommet → point ; `premier` : point → sommet.
+   */
+  private points?: { rang: Uint32Array; premier: Uint32Array; calcul: Float32Array }
+  private regrouper(): { rang: Uint32Array; premier: Uint32Array; calcul: Float32Array } {
+    const n = this.pos.length / 3, sources: [Uint32Array, number][] = []
+    const bits = (t: Float32Array) => new Uint32Array(t.buffer, t.byteOffset, t.length)
+    sources.push([bits(this.pos), 3])
+    if (this.nor) sources.push([bits(this.nor), 3])
+    if (this.tan) sources.push([bits(this.tan), 4])
+    sources.push([new Uint32Array(this.joints), 4], [bits(this.weights), 4])
+    let taille = 16
+    while (taille < n * 2) taille *= 2
+    const table = new Int32Array(taille).fill(-1), rang = new Uint32Array(n), premier: number[] = []
+    const pareils = (u: number, v: number) => {
+      for (const [t, k] of sources) for (let i = 0; i < k; i++) if (t[u * k + i] !== t[v * k + i]) return false
+      return true
+    }
+    for (let v = 0; v < n; v++) {
+      let h = 0x811c9dc5
+      for (const [t, k] of sources) for (let i = 0; i < k; i++) { h = Math.imul(h ^ t[v * k + i], 0x01000193); h ^= h >>> 15 }
+      let c = (h >>> 0) & (taille - 1)
+      while (table[c] >= 0 && !pareils(premier[table[c]], v)) c = (c + 1) & (taille - 1)
+      if (table[c] < 0) { table[c] = premier.length; premier.push(v) }
+      rang[v] = table[c]
+    }
+    return (this.points = { rang, premier: Uint32Array.from(premier), calcul: new Float32Array(premier.length * 9) })
+  }
+
+  /**
+   * Blends the vertices into the pose given by `skin` (one matrix per joint, glTF space). Counter Zone : le même calcul
+   * qu'avant, mais une fois par point, sans rien allouer (c'était ce qui coûtait le plus cher à chaque image).
+   */
   pose(skin: THREE.Matrix4[]): void {
     const g = this.geometry
     const pos = g.getAttribute('position') as THREE.BufferAttribute
     const nor = g.getAttribute('normal') as THREE.BufferAttribute | undefined
     const tan = g.getAttribute('tangent') as THREE.BufferAttribute | undefined
-    const e = new Float32Array(16)
-    const P = pos.array as Float32Array, N = nor?.array as Float32Array | undefined, T = tan?.array as Float32Array | undefined
+    const P = pos.array as Float32Array
+    const N = this.nor && nor ? nor.array as Float32Array : null, T = this.tan && tan ? tan.array as Float32Array : null
     const tanSize = tan?.itemSize ?? 4
-    for (let v = 0, n = this.pos.length / 3; v < n; v++) {
-      e.fill(0)
-      let total = 0
-      for (let k = 0; k < 4; k++) {
-        const w = this.weights[v * 4 + k]
+    const { rang, premier, calcul: C } = this.points ?? this.regrouper()
+    const { pos: P0, nor: N0, tan: T0, joints, weights } = this
+    /** Les matrices à plat : 12 nombres par os (la dernière ligne vaut toujours 0 0 0 1). */
+    const M = matricesAPlat(skin)
+    for (let i = 0, m = premier.length, o = 0; i < m; i++, o += 9) {
+      const v = premier[i], v3 = v * 3, v4 = v * 4
+      let a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0, a8 = 0, a9 = 0, a10 = 0, a11 = 0, total = 0
+      for (let k = v4; k < v4 + 4; k++) {
+        const w = weights[k]
         if (w <= 0) continue
-        const s = skin[this.joints[v * 4 + k]].elements
-        for (let r = 0; r < 16; r++) e[r] += s[r] * w
+        const j = joints[k] * 12
+        a0 += M[j] * w; a1 += M[j + 1] * w; a2 += M[j + 2] * w; a3 += M[j + 3] * w; a4 += M[j + 4] * w; a5 += M[j + 5] * w
+        a6 += M[j + 6] * w; a7 += M[j + 7] * w; a8 += M[j + 8] * w; a9 += M[j + 9] * w; a10 += M[j + 10] * w; a11 += M[j + 11] * w
         total += w
       }
-      const x = this.pos[v * 3], y = this.pos[v * 3 + 1], z = this.pos[v * 3 + 2]
-      if (total <= 0) { P[v * 3] = x; P[v * 3 + 1] = y; P[v * 3 + 2] = z; continue }
-      P[v * 3] = e[0] * x + e[4] * y + e[8] * z + e[12]
-      P[v * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]
-      P[v * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]
-      const dir = (src: Float32Array, srcSize: number, dst: Float32Array, dstSize: number) => {
-        const a = src[v * srcSize], b = src[v * srcSize + 1], c = src[v * srcSize + 2]
-        let X = e[0] * a + e[4] * b + e[8] * c, Y = e[1] * a + e[5] * b + e[9] * c, Z = e[2] * a + e[6] * b + e[10] * c
-        const l = Math.hypot(X, Y, Z) || 1
-        X /= l; Y /= l; Z /= l
-        dst[v * dstSize] = X; dst[v * dstSize + 1] = Y; dst[v * dstSize + 2] = Z
+      /** Aucun os : le point reste comme dans la pose du modèle. */
+      if (total <= 0) { a0 = a4 = a8 = 1 }
+      let x = P0[v3], y = P0[v3 + 1], z = P0[v3 + 2]
+      C[o] = a0 * x + a3 * y + a6 * z + a9
+      C[o + 1] = a1 * x + a4 * y + a7 * z + a10
+      C[o + 2] = a2 * x + a5 * y + a8 * z + a11
+      if (N0) {
+        x = N0[v3]; y = N0[v3 + 1]; z = N0[v3 + 2]
+        const X = a0 * x + a3 * y + a6 * z, Y = a1 * x + a4 * y + a7 * z, Z = a2 * x + a5 * y + a8 * z
+        const l = 1 / (Math.sqrt(X * X + Y * Y + Z * Z) || 1)
+        C[o + 3] = X * l; C[o + 4] = Y * l; C[o + 5] = Z * l
       }
-      if (N && this.nor) dir(this.nor, 3, N, 3)
-      if (T && this.tan) dir(this.tan, 4, T, tanSize)
+      if (T0) {
+        x = T0[v4]; y = T0[v4 + 1]; z = T0[v4 + 2]
+        const X = a0 * x + a3 * y + a6 * z, Y = a1 * x + a4 * y + a7 * z, Z = a2 * x + a5 * y + a8 * z
+        const l = 1 / (Math.sqrt(X * X + Y * Y + Z * Z) || 1)
+        C[o + 6] = X * l; C[o + 7] = Y * l; C[o + 8] = Z * l
+      }
+    }
+    for (let v = 0, n = rang.length, p = 0; v < n; v++, p += 3) {
+      const o = rang[v] * 9
+      P[p] = C[o]; P[p + 1] = C[o + 1]; P[p + 2] = C[o + 2]
+      if (N) { N[p] = C[o + 3]; N[p + 1] = C[o + 4]; N[p + 2] = C[o + 5] }
+      if (T) { const t = v * tanSize; T[t] = C[o + 6]; T[t + 1] = C[o + 7]; T[t + 2] = C[o + 8] }
     }
     suivreLeCorps(g)
     pos.needsUpdate = true
     if (nor) nor.needsUpdate = true
     if (tan) tan.needsUpdate = true
-    g.computeBoundingSphere()
+    this.sphere(P)
   }
+
+  /** La sphère qui contient tout (pour savoir si c'est à l'écran) : centre de la boîte, rayon au point le plus loin. */
+  private sphere(P: Float32Array): void {
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity
+    for (let i = 0; i < P.length; i += 3) {
+      const x = P[i], y = P[i + 1], z = P[i + 2]
+      if (x < x0) x0 = x; if (x > x1) x1 = x
+      if (y < y0) y0 = y; if (y > y1) y1 = y
+      if (z < z0) z0 = z; if (z > z1) z1 = z
+    }
+    const s = this.geometry.boundingSphere ?? (this.geometry.boundingSphere = new THREE.Sphere())
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2
+    s.center.set(cx, cy, cz)
+    /** (la demi-diagonale de la boîte : un peu plus grande que la vraie sphère, sans relire tous les points) */
+    s.radius = Math.sqrt((x1 - cx) ** 2 + (y1 - cy) ** 2 + (z1 - cz) ** 2)
+  }
+}
+
+/** Les matrices d'une pose à plat, calculées une fois pour tous les morceaux qui la partagent. */
+let platDe: THREE.Matrix4[] | null = null
+let plat = new Float64Array(0)
+function matricesAPlat(skin: THREE.Matrix4[]): Float64Array {
+  if (platDe === skin) return plat
+  if (plat.length < skin.length * 12) plat = new Float64Array(skin.length * 12)
+  skin.forEach((m, i) => {
+    const e = m.elements, o = i * 12
+    plat[o] = e[0]; plat[o + 1] = e[1]; plat[o + 2] = e[2]; plat[o + 3] = e[4]; plat[o + 4] = e[5]; plat[o + 5] = e[6]
+    plat[o + 6] = e[8]; plat[o + 7] = e[9]; plat[o + 8] = e[10]; plat[o + 9] = e[12]; plat[o + 10] = e[13]; plat[o + 11] = e[14]
+  })
+  platDe = skin
+  return plat
 }
 
 /** An inspect animation (build_firstperson.py): per bone its translations / rotations, one value if it doesn't move. */
