@@ -77,6 +77,28 @@ export function melangerCouteau(a: BonePose, b: BonePose, w: number, sens?: Sens
   return out
 }
 
+/** Les deux dagues : la lame de chaque main, dans le squelette de l'arme. */
+const LAMES = [['weapon_hand_r', 'hand_R'], ['weapon_hand_l', 'hand_L']]
+
+/**
+ * Le passage des dagues : une lame dans chaque main. `arme` est le mélange os par os, où les lames ne suivent pas les bras :
+ * chacune est remise dans sa main (`out`), tenue comme elle l'est entre `a` et `b`. Un autre couteau ressort tel quel.
+ */
+export function tenirDagues(a: ViewmodelPose, b: ViewmodelPose, w: number, out: BonePose, arme: BonePose, sens?: Sens): BonePose {
+  if (!a.weapon || !b.weapon || !LAMES.every(([lame, main]) => arme.bones.includes(lame) && [a.viewmodel, b.viewmodel].every((v) => v.bones.includes(main) && v.bones.includes('wpn')))) return arme
+  const pose = [...arme.pose], monde = (v: BonePose, x: BonePose) => { const W = worlds(v), wpn = W[v.bones.indexOf('wpn')]; return { W, lames: worlds(x).map((m) => wpn.clone().multiply(m)), wpn } }
+  const A = monde(a.viewmodel, a.weapon), B = monde(b.viewmodel, b.weapon), O = monde(out, arme)
+  for (const [lame, main] of LAMES) {
+    const tenue = (m: typeof A, v: BonePose, x: BonePose) => enPose(m1.copy(m.W[v.bones.indexOf(main)]).invert().multiply(m.lames[x.bones.indexOf(lame)]))
+    const [ta, ra] = tenue(A, a.viewmodel, a.weapon), [tb, rb] = tenue(B, b.viewmodel, b.weapon), i = arme.bones.indexOf(lame), parent = arme.parents[i]
+    const m = new THREE.Matrix4().compose(ta.lerp(tb, w), new THREE.Quaternion(...tourner(ra.toArray(), rb.toArray(), w, 'tenue ' + lame, sens)), new THREE.Vector3(1, 1, 1))
+    m.premultiply(O.W[out.bones.indexOf(main)]).premultiply(m1.copy(parent < 0 ? O.wpn : O.lames[parent]).invert())
+    const [t, r] = enPose(m)
+    pose[i] = [t.toArray(), r.toArray(), arme.pose[i][2]]
+  }
+  return { ...arme, pose }
+}
+
 export class Enchainement {
   private depart: ViewmodelPose | null = null
   private debut = 0
@@ -115,11 +137,13 @@ export class Enchainement {
       const p = (this.premiere ??= vers)
       d = { ...d, viewmodel: decaler(d.viewmodel, p.viewmodel, vers.viewmodel), ...(memeSquelette && { weapon: { ...decaler(d.weapon!, p.weapon!, vers.weapon!), skeleton: d.weapon!.skeleton } }) }
     }
-    return fini((this.montree = {
-      clip: vers.clip,
-      viewmodel: (couteau ? melangerCouteau : melangerPose)(d.viewmodel, vers.viewmodel, w, this.sens),
-      ...(vers.weapon && { weapon: memeSquelette ? { ...melangerPose(d.weapon!, vers.weapon, w, this.sens, 'arme '), skeleton: vers.weapon.skeleton } : vers.weapon }),
-    }))
+    const bras = (couteau ? melangerCouteau : melangerPose)(d.viewmodel, vers.viewmodel, w, this.sens)
+    let arme = vers.weapon
+    if (memeSquelette) {
+      const mele = melangerPose(d.weapon!, vers.weapon!, w, this.sens, 'arme ')
+      arme = { ...(couteau ? tenirDagues(d, vers, w, bras, mele, this.sens) : mele), skeleton: vers.weapon!.skeleton }
+    }
+    return fini((this.montree = { clip: vers.clip, viewmodel: bras, ...(arme && { weapon: arme }) }))
   }
 
   oublier(): void {
