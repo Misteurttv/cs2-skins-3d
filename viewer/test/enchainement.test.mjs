@@ -50,7 +50,7 @@ test('les dagues : chaque lame reste dans sa main pendant tout le passage, le re
   const a = pose(0), b = pose(2), e = new Enchainement()
   e.poser(a, 0, true); e.commencer(0, 0.1)
   for (let t = 0; t <= 110; t += 5) {
-    const p = e.poser(b, t, true), W = worlds(p.viewmodel), L = worlds(p.weapon)
+    const p = e.poser(b, t, true), W = worlds(p.viewmodel), L = worlds(p.weapon).map((m) => W[1].clone().multiply(m)) // l'arme est accrochée à l'os wpn
     for (const [lame, main] of [[2, 3], [1, 5]]) {
       const x = new THREE.Vector3().setFromMatrixPosition(L[lame]).distanceTo(new THREE.Vector3().setFromMatrixPosition(W[main]))
       assert.ok(x < 1e-6, `${t} ms : ${x}`)
