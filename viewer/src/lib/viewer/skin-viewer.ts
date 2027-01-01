@@ -12,7 +12,6 @@ import { loadAttachments } from '@/lib/data/attachments'
 import { GAME_ROOT, VIEWER_DATA } from '@/lib/data/catalog'
 import { PatchLayer, type AgentPatch } from '@/lib/viewer/agent-patches'
 import { DeuxPistolets } from './deux-pistolets'
-import { EffetsTir } from './effets-tir'
 import { inspectionBloquee } from './blocages'
 import { rangerBras } from './bras-hors-champ'
 import { Enchainement, PASSAGE, RELACHE, REPRISE, RYTHME_COUPS } from './enchainement'
@@ -281,7 +280,6 @@ export class SkinViewer {
     else if (this.autoRotate) this.holder.rotation.y += 0.004
     if (this.lighting.orbit) this.lightSpin = (this.lightSpin + ORBIT_SPEED) % 360
     this.placeLights()
-    this.effetsDeTir(time)
     for (const finish of this.loaded.finishes) if (isGlove(finish)) finish.update(this.renderer)
     if (!this.firstPerson && !this.fixed.active) this.controls.update()
     // Counter Zone : piloté par le Studio, l'objet est dessiné seul sur fond transparent (le décor est celui du Studio).
@@ -292,21 +290,6 @@ export class SkinViewer {
       if (this.framesDrawn >= w.frame) w.resolve()
       else this.drawWaiters.push(w)
     }
-  }
-
-  /** Counter Zone : l'éclair, sa lueur et les douilles (effets-tir.ts). */
-  private readonly effets = new EffetsTir()
-  private lueur = false
-  /** Coupe ou remet les effets de tir. */
-  setEffets(actif: boolean): void { this.effets.actif = actif; if (!actif) this.effets.vider() }
-  private effetsDeTir(t: number): void {
-    const l = this.effets.image(t, this.camera), { rim, rimColor } = this.lighting
-    if (!l && !this.lueur) return
-    this.lueur = !!l
-    /** La lueur : la lampe de derrière passe un instant au bout du canon. Aucune lampe en plus, rien à recompiler. */
-    this.rimLight.intensity = l ? rim + 8 * l.force : rim
-    this.rimLight.color.set(l ? (l.bleu ? '#8ecbff' : '#ffb35c') : rimColor)
-    if (l) this.rimLight.position.copy(l.de).y += 0.05
   }
 
   /** Frames drawn so far (by the animation loop). */
@@ -494,7 +477,6 @@ export class SkinViewer {
     this.fpGlove = glove
     this.patchLayers = patchLayers
     this.enterFirstPerson(armsRoot, weapon)
-    this.effets.preparer(attacks.some((a) => /^shoot/.test(a.name)) ? (weapon?.userData.rig as WeaponRig | undefined) : null, item.id.split('|')[0])
     // Counter Zone : comme en jeu, le couteau arrive par son animation de sortie.
     if (rig.deploy && !this.stillTime) this.deploy()
     await this.attachments.apply()
@@ -535,7 +517,7 @@ export class SkinViewer {
     this.fixed.exit(this.map.scene3d)
     this.firstPerson = true
     this.holder.rotation.set(0, 0, 0)
-    this.holder.add(...models, this.effets.groupe)
+    this.holder.add(...models)
     this.updateViewmodel(0)
     this.controls.enabled = false
     this.camera.position.set(0, 0, 0)
@@ -585,7 +567,6 @@ export class SkinViewer {
     if (!loaded || this.fpRig !== rig) return
     const arme = /^(shoot|dryfire)/.test(entry.name)
     if (entry.name === 'shoot_empty') rig.vide = samplePose(loaded, loaded.duration)
-    if (/^shoot/.test(entry.name)) this.effets.tirer(entry.name, performance.now())
     this.jouer([loaded], arme ? 'tir' : /^heavy/.test(entry.name) ? 'coup-lourd' : 'coup')
   }
 
@@ -635,7 +616,6 @@ export class SkinViewer {
 
   /** Counter Zone : lance une suite de clips depuis le début, à la place de ce qui joue. */
   private jouer(clips: InspectClip[], genre: Exclude<EvenementEnMain['genre'], 'vide' | 'balles' | 'fin'>, armeVisible = true): void {
-    if (genre !== 'tir') this.effets.couper()
     const regard = (g: string | null): boolean => g === 'inspect' || g === 'secret'
     /** Regarder l'arme arrête la recharge : les balles ne reviennent que si le geste va jusqu'au chargeur remis. */
     if (regard(genre) || genre === 'gants' || genre === 'silencieux') this.chargeur.annuler()
@@ -1398,7 +1378,6 @@ export class SkinViewer {
   }
 
   private clear(): void {
-    this.effets.groupe.removeFromParent()
     const materials = new Set<THREE.Material>()
     /** Counter Zone : les bras et l'arme gardés en mémoire sortent de la scène sans être libérés ; une arme décorée, si. */
     const finitions = new Set<unknown>()
@@ -1427,7 +1406,6 @@ export class SkinViewer {
     this.item = null
     this.firstPerson = false
     this.fpGlove = null
-    this.effets.preparer(null, '')
     this.fpRig = null
     this.agentRig = null
     this.petRig = null
