@@ -65,6 +65,7 @@ export function useEmbedCommands(context: Context): void {
             if (viewer) void viewer.setStatTrak(k)
             else choisirStatTrak(k)
           }
+          if (o.effets_tir !== undefined) viewer?.setEffets(o.effets_tir)
           applyOptions(o)
           break
         }

@@ -297,6 +297,14 @@ export class SkinnedGeometry {
   /** Les raccords d'épaule : les sommets du bord du bras (sans doublon), leur nombre de fois, et la place de leur décalage. */
   private raccords: { cote: number; bord: number[]; fois: number[]; place: number }[] = []
 
+  /** Counter Zone : les sommets dans la pose de fabrication, et l'os que l'un d'eux suit le plus (effets-tir.ts). */
+  get repos(): THREE.BufferAttribute { return new THREE.BufferAttribute(this.pos, 3) }
+  osDe(v: number): number {
+    let m = v * 4
+    for (let k = m + 1; k < v * 4 + 4; k++) if (this.weights[k] > this.weights[m]) m = k
+    return this.joints[m]
+  }
+
   /** Les places en plus que ce morceau demande à ses os. */
   get places(): number { return ((this.geometry.userData.raccords ?? []) as Raccord[]).length }
 
@@ -330,7 +338,7 @@ export class SkinnedGeometry {
   }
 
   /** La place d'un sommet dans la pose en cours. */
-  private sommet(v: number, cible: THREE.Vector3): THREE.Vector3 {
+  sommet(v: number, cible: THREE.Vector3): THREE.Vector3 {
     if (!this.os) return cible.fromBufferAttribute(this.geometry.getAttribute('position'), v)
     const M = this.os.donnees, x = this.pos[v * 3], y = this.pos[v * 3 + 1], z = this.pos[v * 3 + 2]
     let X = 0, Y = 0, Z = 0

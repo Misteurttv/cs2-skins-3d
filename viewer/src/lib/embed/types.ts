@@ -30,6 +30,8 @@ export interface EmbedOptions {
   viewmodel_sway?: boolean
   /** Counter Zone : la lumière de la photo choisie comme décor ; null : celle du studio. */
   lumiere?: Lumiere | null
+  /** Counter Zone : l'éclair et les douilles quand on tire (false : coupés). */
+  effets_tir?: boolean
   viewmodel_left_hand?: boolean
   /** viewmodel_fov (54–68, the game's range): the horizontal angle on a 4:3 screen, degrees. */
   viewmodel_fov?: number
