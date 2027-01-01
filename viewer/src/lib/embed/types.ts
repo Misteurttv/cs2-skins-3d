@@ -1,5 +1,6 @@
 import type { EvenementEnMain, ReglageRecharge } from '@/lib/viewer/armes-en-main'
 import type { Selection } from '@/lib/selection'
+import type { Lumiere } from './lumiere'
 
 export const EMBED_PREFIX = 'cs3d:'
 export const EMBED_VERSION = 1
@@ -27,6 +28,8 @@ export interface EmbedOptions {
   loadout_gloves_seed?: number
   loadout_agent?: string
   viewmodel_sway?: boolean
+  /** Counter Zone : la lumière de la photo choisie comme décor ; null : celle du studio. */
+  lumiere?: Lumiere | null
   viewmodel_left_hand?: boolean
   /** viewmodel_fov (54–68, the game's range): the horizontal angle on a 4:3 screen, degrees. */
   viewmodel_fov?: number

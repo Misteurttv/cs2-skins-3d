@@ -5,7 +5,8 @@ import { SEED_MAX } from '@/lib/config'
 import { CHARM_PATTERN_MAX } from '@/lib/data/attachments'
 import type { EmbedOptions } from '@/lib/embed'
 import { agentPatchesFromParam, agentPatchesToParam } from '@/lib/url-state'
-import type { Lighting, Viewmodel } from '@/lib/viewer/viewer-options'
+import { lumiereDeLaPhoto } from '@/lib/embed/lumiere'
+import { DEFAULT_LIGHTING, type Lighting, type Viewmodel } from '@/lib/viewer/viewer-options'
 
 interface Setters {
   setLighting: Dispatch<SetStateAction<Lighting>>
@@ -36,6 +37,8 @@ export function useEmbedOptions(state: ViewerStateApi, { setLighting, setViewmod
     if (o.pet_color !== undefined) patch.pv = Math.max(0, Math.round(o.pet_color)) || null
     if (o.pet_animation !== undefined) patch.pc = o.pet_animation || null
     if (Object.keys(patch).length) state.patch(patch)
+    // Counter Zone : la lumière de la photo choisie comme décor (vue en main). null : la lumière du studio.
+    if (o.lumiere !== undefined) setLighting((l) => ({ ...l, ...lumiereDeLaPhoto(o.lumiere, DEFAULT_LIGHTING) }))
     if (o.map !== undefined) setLighting((l) => ({ ...l, map: o.map && o.map !== 'studio' ? o.map : null }))
     const gloveFloat = o.loadout_gloves_float, gloveSeed = o.loadout_gloves_seed
     if (gloveFloat !== undefined || gloveSeed !== undefined) {
