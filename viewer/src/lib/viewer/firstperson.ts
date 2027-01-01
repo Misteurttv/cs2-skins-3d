@@ -279,6 +279,8 @@ export class SkinnedGeometry {
     this.pos = copy('position', 3)!
     this.nor = copy('normal', 3)
     this.tan = copy('tangent', 4)
+    /** Counter Zone : réécrits à chaque image : la carte graphique les range là où c'est rapide à changer. */
+    for (const name of ['position', 'normal', 'tangent']) (g.getAttribute(name) as THREE.BufferAttribute | undefined)?.setUsage?.(THREE.DynamicDrawUsage)
     const idx = g.getAttribute('skinIndex'), wt = g.getAttribute('skinWeight')
     const n = this.pos.length / 3
     this.joints = new Uint16Array(n * 4)

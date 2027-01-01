@@ -110,6 +110,11 @@ export class WeaponAttachments {
     return Promise.all([this.applyStickers(), this.applyCharm(), this.applyStatTrak()])
   }
 
+  /** Counter Zone : rien n'est accroché à l'arme (ni sticker, ni charm, ni compteur) : elle peut être gardée telle quelle. */
+  get vide(): boolean {
+    return !this.stickers.length && !this.charmOpts && stattrakVoulu == null
+  }
+
   /** The weapon was cleared (its charm went with it); a late charm load is dropped. */
   reset(): void {
     this.charm = null

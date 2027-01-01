@@ -40,6 +40,8 @@ export interface LoadSink {
   finishes: Finish[]
   disposables: (() => void)[]
   hands: { side: 'left' | 'right'; mesh: THREE.Object3D }[]
+  /** Counter Zone : les textures encore en route des matériaux simples (elles arrivent après le modèle). */
+  attentes?: Promise<unknown>[]
 }
 
 /** The arms' options for the gloves loaded as posed first-person (or third-person) arms. */
@@ -63,6 +65,11 @@ export class ModelLoader {
     private readonly opts: SkinViewerOptions,
     private readonly sink: LoadSink,
   ) {}
+
+  /** Counter Zone : le même chargeur, qui range ce qu'il laisse dans un autre puits (memoire-en-main.ts). */
+  avec(puits: LoadSink): ModelLoader {
+    return new ModelLoader(this.renderer, this.textures, this.gltf, this.opts, puits)
+  }
 
   /** Where the first-person data (poses, skeletons, clips) is. */
   get firstPersonBase(): string {
@@ -163,7 +170,8 @@ export class ModelLoader {
     const t = this.textures
     const set = (key: 'map' | 'normalMap' | 'roughnessMap' | 'aoMap', path: string | null | undefined, srgb: boolean) => {
       if (!path) return
-      t.load(GAME_ROOT + path, srgb).then((tex) => { m[key] = tex; if (key === 'roughnessMap') m.metalnessMap = tex; m.needsUpdate = true }).catch(() => {})
+      const vient = t.load(GAME_ROOT + path, srgb).then((tex) => { m[key] = tex; if (key === 'roughnessMap') m.metalnessMap = tex; m.needsUpdate = true }).catch(() => {})
+      this.sink.attentes?.push(vient)
     }
     const anisoGloss = { value: null as THREE.Texture | null }
     addedUniforms(m, { anisoGloss })

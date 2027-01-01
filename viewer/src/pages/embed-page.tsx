@@ -59,7 +59,7 @@ export function EmbedPage() {
   useViewerSync(activeViewer, shown, item, status, state, view)
   useInspectActions(activeViewer, shown, item, status, state.firstPerson, state.agent)
   useEmbedViewerSetup(viewer, mainRef, initial)
-  const { frozen, thawing } = useEmbedFreeze(viewer, status, [selection, state.firstPerson, state.gloves, state.agent, state.loadout.weapon])
+  const { frozen, thawing } = useEmbedFreeze(viewer, status, [selection, state.firstPerson, state.gloves, state.agent, state.loadout.weapon], state.firstPerson && selection?.kind === 'skin')
 
   const { weaponSeed, weaponFloat } = state.loadout
   useEffect(() => {

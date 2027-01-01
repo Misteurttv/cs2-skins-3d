@@ -345,8 +345,13 @@ export class WeaponFinish {
     if (!this.composite || !it.rollPlan) return
     const overrides: Record<string, number | number[]> = { g_flWearAmount: this.wearAmount, g_nRandomSeed: this.seed }
     for (const [k, v] of Object.entries(kitRollValues(this.seed, it.rollPlan))) overrides[k] = v.length === 1 ? v[0] : v
+    /** Counter Zone : rien n'a changé (le même réglage redemandé) : pas besoin de repeindre. */
+    const peint = JSON.stringify(overrides)
+    if (peint === this.peint) return
+    this.peint = peint
     this.composite.update(overrides)
   }
+  private peint = ''
 
   /** The seed itself (the game's composite rolls from it). */
   setSeedNumber(seed: number): void {

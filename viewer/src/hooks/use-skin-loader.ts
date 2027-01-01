@@ -84,7 +84,7 @@ export function useSkinLoader(viewer: SkinViewer | null, selection: Selection, s
       if (cancelled) return null
       const item = catalogItem(itemData, kitData, now.seed)
       if (item.style !== 'glove') now.updateLoadout({ weapon: `${selection.item}|${selection.kit}`, weaponSeed: now.seed, weaponFloat: now.float })
-      await (firstPerson ? viewer.loadFirstPerson(item, glove, agent ?? undefined) : viewer.load(item))
+      await (firstPerson ? viewer.loadFirstPerson(item, glove, agent ?? undefined, { float: clampFloat(item, now.float ?? DEFAULT_FLOAT), seed: now.seed }) : viewer.load(item))
       if (cancelled) return null
       viewer.setFloat(clampFloat(item, now.float ?? DEFAULT_FLOAT))
       viewer.setSeed(now.seed)

@@ -1,6 +1,7 @@
 import { IS_MOBILE_DEVICE } from '@/lib/device'
 import * as THREE from 'three'
 import { disposeMaterials } from '@/lib/viewer/dispose'
+import { Memoire, prechauffer } from '@/lib/viewer/memoire-en-main'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
@@ -113,6 +114,9 @@ export class SkinViewer {
   private frameMs = 16
   private lastTick = 0
   private lastAdapt = 0
+  /** Counter Zone : la dernière fois que la finesse est remontée, et si remonter a fait ralentir (on reste alors où on est). */
+  private remonte = -1e9
+  private plafond = false
   private readonly gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   private readonly holder = new THREE.Group()
   private readonly resizeObserver: ResizeObserver
@@ -350,11 +354,21 @@ export class SkinViewer {
    * build_firstperson.py). The arms are the agent's, as in the game: its sleeves, and its arms with its default gloves —
    * or, wearing skin `glove`s, that glove model (its arm in the agent's skin).
    */
-  async loadFirstPerson(item: Item, glove: GloveItem | null, agentId: string = DEFAULT_AGENT): Promise<void> {
+  async loadFirstPerson(item: Item, glove: GloveItem | null, agentId: string = DEFAULT_AGENT, reglage?: { float: number; seed: number }): Promise<void> {
     if (item.style === 'glove') return this.load(item)
-    this.clear()
-    const token = this.loadToken
-    this.item = item
+    /**
+     * Counter Zone : ce qui est déjà en main reste à l'écran, et bouge, jusqu'à ce que le nouvel objet soit prêt à dessiner
+     * (avant : image figée pendant tout le chargement). Une autre vue (pas en main) est effacée tout de suite, comme avant.
+     */
+    const vivant = this.firstPerson && !!this.fpRig?.weapon
+    if (!vivant) this.clear()
+    const token = ++this.loadToken
+    this.enAttente = vivant
+    try { await this.chargerEnMain(item, glove, agentId, reglage, vivant, token) }
+    catch (e) { if (token === this.loadToken) this.enAttente = false; throw e }
+  }
+
+  private async chargerEnMain(item: WeaponItem, glove: GloveItem | null, agentId: string, reglage: { float: number; seed: number } | undefined, vivant: boolean, token: number): Promise<void> {
     const base = this.loader.firstPersonBase
     const name = item.id.split('|')[0]
     const index = await json<Record<string, string>>(base + 'index.json')
@@ -364,9 +378,22 @@ export class SkinViewer {
      * The models and their finishes start now, next to the clips: the download is the slow part, and these are its bulk.
      * The glove inspect clips are fetched only when the inspect index lists them.
      */
-    const patchLayers: PatchLayer[] = []
-    const parts: RigPart[] = []
-    const models = Promise.all([this.loader.firstPersonArms(agentId, glove, parts, patchLayers), this.loader.weapon(item)])
+    const cleBras = `${agentId}|${glove?.id ?? ''}`
+    /** Une arme décorée (stickers, charm, compteur) sera libérée en quittant l'écran : la même arme est alors rechargée à part. */
+    const cleArme = vivant && !this.attachments.vide && this.armes.actuel?.split('#')[0] === item.id ? `${item.id}#${token}` : item.id
+    const puits = (): LoadSink => ({ finishes: [], disposables: [], hands: [], attentes: [] })
+    const models = Promise.all([
+      this.bras.prendre(cleBras, async () => {
+        const p = puits(), parts: RigPart[] = [], patchLayers: PatchLayer[] = []
+        return { racine: await this.loader.avec(p).firstPersonArms(agentId, glove, parts, patchLayers), puits: p, extra: { parts, patchLayers } }
+      }),
+      this.armes.prendre(cleArme, async () => {
+        const p = puits(), chargeur = this.loader.avec(p), racine = await chargeur.weapon(item)
+        await chargeur.rigWeapon(item, racine)
+        racine.matrixAutoUpdate = false
+        return { racine, puits: p, extra: null }
+      }),
+    ])
     models.catch(() => {})
     const inspectIndex = json<Record<string, string>>(base + 'inspect_index.json').catch(() => ({} as Record<string, string>))
     const [pose, binds, inspect, gloveInspect, idleLoop, attacks] = await Promise.all([
@@ -385,11 +412,27 @@ export class SkinViewer {
       json<Record<string, string[]>>(base + 'inspect_rare_index.json').then((idx) => Array.isArray(idx[name]) ? idx[name] : []).catch(() => [] as string[]),
       this.recharges.liste(name),
     ])
-    const rig: FirstPersonRig = { idle: pose, idleLoop: boucleDeRepos(idleLoop), inspect, attacks, gloveInspect, parts, weapon: null, bind: binds[name], deploy, rares, recharges }
-    const [armsRoot, weapon] = await models
-    await this.loader.rigWeapon(item, weapon)
+    const rig: FirstPersonRig = { idle: pose, idleLoop: boucleDeRepos(idleLoop), inspect, attacks, gloveInspect, parts: [], weapon: null, bind: binds[name], deploy, rares, recharges }
+    const [lotBras, lotArme] = await models
     if (token !== this.loadToken) return
-    weapon.matrixAutoUpdate = false
+    /** L'usure et le motif d'abord : l'objet arrive à l'écran déjà comme il faut. Jamais sur ce qui est affiché en ce moment. */
+    if (reglage) {
+      this.weaponFloat = reglage.float
+      this.weaponSeed = reglage.seed
+      if (cleArme !== this.armes.actuel) for (const f of lotArme.puits.finishes) if (!isGlove(f)) { f.setFloat(reglage.float); setWeaponSeed(f, item, reglage.seed) }
+      if (cleBras !== this.bras.actuel) for (const f of lotBras.puits.finishes) if (isGlove(f)) { f.setFloat(this.viewmodel.gloveFloat); setGloveSeed(f, this.viewmodel.gloveSeed ?? glove?.seed ?? 1); f.update(this.renderer) }
+    }
+    await prechauffer(this.renderer, [lotBras, lotArme], this.camera, this.scene)
+    if (token !== this.loadToken) return
+    if (vivant) this.clear()
+    this.enAttente = false
+    this.bras.montrer(cleBras)
+    this.armes.montrer(cleArme)
+    for (const lot of [lotBras, lotArme]) { this.loaded.finishes.push(...lot.puits.finishes); this.gardes.add(lot.racine) }
+    this.item = item
+    const armsRoot = lotBras.racine, weapon = lotArme.racine, { parts, patchLayers } = lotBras.extra
+    weapon.visible = true
+    rig.parts = parts
     rig.weapon = weapon
     this.fpRig = rig
     /** A newly drawn knife's light swings start from the first. */
@@ -405,7 +448,7 @@ export class SkinViewer {
     if (rig.deploy && !this.stillTime) this.deploy()
     await this.attachments.apply()
     await this.setAgentPatches(this.agentPatches)
-    this.setSeed(item.seed)
+    if (!reglage) this.setSeed(item.seed)
   }
 
   /**
@@ -456,6 +499,16 @@ export class SkinViewer {
   get attacks(): AttackInfo[] {
     return (this.fpRig?.attacks ?? []).map((a) => ({ name: a.name, label: attackLabel(a.name) }))
   }
+
+  /** Counter Zone : les derniers bras et les dernières armes de la vue en main (memoire-en-main.ts). */
+  private readonly bras = new Memoire<{ parts: RigPart[]; patchLayers: PatchLayer[] }>(IS_MOBILE_DEVICE ? 1 : 2)
+  private readonly armes = new Memoire<null>(IS_MOBILE_DEVICE ? 1 : 3)
+  /** Ce qui est à l'écran et appartient à ces mémoires : clear() l'enlève sans le libérer. */
+  private readonly gardes = new Set<THREE.Object3D>()
+  /** Un nouvel objet se charge derrière celui en main : l'usure et le motif demandés sont pour lui. */
+  private enAttente = false
+  /** Counter Zone : l'objet en main restera à l'écran pendant le prochain chargement (pas besoin d'image figée). */
+  get resteEnMain(): boolean { return this.firstPerson && !!this.fpRig?.weapon }
 
   private attackNext = 0
   private readonly attackClips = new Map<string, Promise<InspectClip>>()
@@ -840,6 +893,7 @@ export class SkinViewer {
 
   setFloat(f: number): void {
     this.weaponFloat = f
+    if (this.enAttente) return
     for (const finish of this.loaded.finishes) finish.setFloat(this.firstPerson && isGlove(finish) ? this.viewmodel.gloveFloat : f)
   }
 
@@ -865,7 +919,7 @@ export class SkinViewer {
   setSeed(seed: number): void {
     this.weaponSeed = seed
     const item = this.item
-    if (!item) return
+    if (!item || this.enAttente) return
     for (const finish of this.loaded.finishes) {
       if (isGlove(finish)) setGloveSeed(finish, item.style === 'glove' ? seed : this.viewmodel.gloveSeed ?? this.fpGlove?.seed ?? 1)
       else if (item.style !== 'glove') setWeaponSeed(finish, item, seed)
@@ -873,6 +927,9 @@ export class SkinViewer {
   }
 
   dispose(): void {
+    this.bras.actuel = this.armes.actuel = null
+    this.bras.vider()
+    this.armes.vider()
     this.clear()
     this.attachments.dispose()
     this.editor.dispose()
@@ -1201,11 +1258,24 @@ export class SkinViewer {
     // (a hidden tab or a long load stall isn't a slow frame)
     if (dt > 250) return
     this.frameMs += (dt - this.frameMs) * 0.05
-    if (!this.quality.adaptive || this.quality.resolution !== 'auto' || time - this.lastAdapt < 2000) return
+    if (!this.quality.adaptive || this.quality.resolution !== 'auto') return
     const auto = Math.min(devicePixelRatio, 2)
+    /**
+     * Counter Zone : en main, la fluidité passe avant les pixels en trop : sous ~50 images/s, l'image est dessinée un peu moins
+     * fine, au bout de 0,7 s, sans jamais descendre sous la finesse normale de l'écran. Si remonter fait ralentir de nouveau, on n'y revient pas.
+     */
+    if (this.firstPerson && this.frameMs > 21.5 && auto * this.adaptiveScale > 1.01 && time - this.lastAdapt > 700) {
+      if (time - this.remonte < 8000) this.plafond = true
+      this.adaptiveScale = Math.max(1 / auto, this.adaptiveScale * 0.85)
+      this.lastAdapt = time
+      this.applyPixelRatio()
+      return
+    }
+    if (time - this.lastAdapt < 2000) return
     if (this.frameMs > 34 && auto * this.adaptiveScale > 0.75) {
       this.adaptiveScale = Math.max(0.75 / auto, this.adaptiveScale * 0.8)
-    } else if (this.frameMs < 18 && this.adaptiveScale < 1 && time - this.lastAdapt > 6000) {
+    } else if (this.frameMs < 18 && this.adaptiveScale < 1 && !this.plafond && time - this.lastAdapt > 6000) {
+      this.remonte = time
       this.adaptiveScale = Math.min(1, this.adaptiveScale / 0.8)
     } else return
     this.lastAdapt = time
@@ -1272,6 +1342,16 @@ export class SkinViewer {
 
   private clear(): void {
     const materials = new Set<THREE.Material>()
+    /** Counter Zone : les bras et l'arme gardés en mémoire sortent de la scène sans être libérés ; une arme décorée, si. */
+    const finitions = new Set<unknown>()
+    for (const racine of this.gardes) racine.removeFromParent()
+    if (this.gardes.size) {
+      const arme = this.armes.actuel
+      this.bras.actuel = this.armes.actuel = null
+      for (const f of this.loaded.finishes) finitions.add(f)
+      if (arme && !this.attachments.vide) this.armes.oublier(arme)
+      this.gardes.clear()
+    }
     for (const child of [...this.holder.children]) {
       this.holder.remove(child)
       child.traverse((o) => {
@@ -1281,7 +1361,7 @@ export class SkinViewer {
       })
     }
     disposeMaterials(materials)
-    for (const finish of this.loaded.finishes) finish.dispose()
+    for (const finish of this.loaded.finishes) if (!finitions.has(finish)) finish.dispose()
     for (const dispose of this.loaded.disposables) dispose()
     this.loaded.finishes.length = 0
     this.loaded.disposables.length = 0
@@ -1313,6 +1393,7 @@ export class SkinViewer {
     this.weaponRoot = null
     this.standalone = null
     this.attachments.reset()
+    this.enAttente = false
     this.loadToken++
   }
 
