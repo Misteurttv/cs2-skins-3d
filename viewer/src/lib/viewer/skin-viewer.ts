@@ -1,7 +1,7 @@
 import { IS_MOBILE_DEVICE } from '@/lib/device'
 import * as THREE from 'three'
 import { disposeMaterials } from '@/lib/viewer/dispose'
-import { Memoire, prechauffer } from '@/lib/viewer/memoire-en-main'
+import { lireUneFois, Memoire, prechauffer, puitsNeuf, type Lot } from '@/lib/viewer/memoire-en-main'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
@@ -21,7 +21,7 @@ import { loadPatches } from '@/lib/data/patches'
 import { defaultPetClip, loadPetClip, loadPets, petClips, type PetIndex, type PetModel } from '@/lib/data/pets'
 import { loadPins } from '@/lib/data/pins'
 import { DEFAULT_AGENT } from '@/lib/data/agents'
-import { handIK, poseRig, samplePose, SkinnedGeometry, type InspectClip, type RigPart, type ViewmodelPose, type WeaponBind } from '@/lib/viewer/firstperson'
+import { confierALaCarte, handIK, poseRig, type WeaponRig, samplePose, SkinnedGeometry, type InspectClip, type RigPart, type ViewmodelPose, type WeaponBind } from '@/lib/viewer/firstperson'
 import type { CharmPart } from '@/lib/materials/charm'
 import { packStickers, stickerCard } from '@/lib/materials/sticker'
 import { FixedInspect } from '@/lib/viewer/fixed-inspect'
@@ -368,10 +368,46 @@ export class SkinViewer {
     catch (e) { if (token === this.loadToken) this.enAttente = false; throw e }
   }
 
+  /** Counter Zone : une arme prête à être tenue, avec tout ce qu'il faudra libérer avec elle. */
+  private async chargerArme(item: WeaponItem): Promise<Lot<null>> {
+    const p = puitsNeuf(), chargeur = this.loader.avec(p), racine = await chargeur.weapon(item)
+    await chargeur.rigWeapon(item, racine)
+    racine.matrixAutoUpdate = false
+    const rig = racine.userData.rig as WeaponRig | undefined
+    if (rig) p.disposables.push(confierALaCarte(racine, rig.skeleton, rig.geometries))
+    return { racine, puits: p, extra: null }
+  }
+
+  /**
+   * Counter Zone : prépare l'autre arme du combo pendant que celle en main est au repos : la prendre (touches 1 et 3) est
+   * alors immédiat. Pas sur téléphone, pour ne pas remplir sa mémoire.
+   */
+  async preparerArme(item: WeaponItem, reglage: { float: number; seed: number }): Promise<void> {
+    const token = this.loadToken
+    if (IS_MOBILE_DEVICE || !this.resteEnMain || this.armes.a(item.id)) return
+    while (this.inspectStart !== null) {
+      await new Promise((ok) => setTimeout(ok, 400))
+      if (token !== this.loadToken) return
+    }
+    const lot = await this.armes.prendre(item.id, () => this.chargerArme(item))
+    if (token !== this.loadToken || this.armes.actuel === item.id) return
+    for (const f of lot.puits.finishes) if (!isGlove(f)) { f.setFloat(reglage.float); setWeaponSeed(f, item, reglage.seed) }
+    await prechauffer(this.renderer, [lot], this.camera, this.scene)
+  }
+
+  /** Counter Zone : les animations qui serviront (recharges, gestes rares) sont téléchargées d'avance, une fois l'arme en main. */
+  private preparerGestes(rig: FirstPersonRig): void {
+    setTimeout(() => {
+      if (this.fpRig !== rig) return
+      for (const r of rig.recharges ?? []) void this.recharges.clip(r)
+      for (const file of rig.rares ?? []) void this.clipRare(file).catch(() => {})
+    }, 1200)
+  }
+
   private async chargerEnMain(item: WeaponItem, glove: GloveItem | null, agentId: string, reglage: { float: number; seed: number } | undefined, vivant: boolean, token: number): Promise<void> {
     const base = this.loader.firstPersonBase
     const name = item.id.split('|')[0]
-    const index = await json<Record<string, string>>(base + 'index.json')
+    const index = await lireUneFois<Record<string, string>>(base + 'index.json')
     const file = index[name]
     if (!file) throw new Error('No first-person pose for ' + name)
     /**
@@ -381,35 +417,31 @@ export class SkinViewer {
     const cleBras = `${agentId}|${glove?.id ?? ''}`
     /** Une arme décorée (stickers, charm, compteur) sera libérée en quittant l'écran : la même arme est alors rechargée à part. */
     const cleArme = vivant && !this.attachments.vide && this.armes.actuel?.split('#')[0] === item.id ? `${item.id}#${token}` : item.id
-    const puits = (): LoadSink => ({ finishes: [], disposables: [], hands: [], attentes: [] })
     const models = Promise.all([
       this.bras.prendre(cleBras, async () => {
-        const p = puits(), parts: RigPart[] = [], patchLayers: PatchLayer[] = []
-        return { racine: await this.loader.avec(p).firstPersonArms(agentId, glove, parts, patchLayers), puits: p, extra: { parts, patchLayers } }
+        const p = puitsNeuf(), parts: RigPart[] = [], patchLayers: PatchLayer[] = []
+        const racine = await this.loader.avec(p).firstPersonArms(agentId, glove, parts, patchLayers)
+        for (const part of parts) p.disposables.push(confierALaCarte(racine, part.skeleton, part.geometries))
+        return { racine, puits: p, extra: { parts, patchLayers } }
       }),
-      this.armes.prendre(cleArme, async () => {
-        const p = puits(), chargeur = this.loader.avec(p), racine = await chargeur.weapon(item)
-        await chargeur.rigWeapon(item, racine)
-        racine.matrixAutoUpdate = false
-        return { racine, puits: p, extra: null }
-      }),
+      this.armes.prendre(cleArme, () => this.chargerArme(item)),
     ])
     models.catch(() => {})
-    const inspectIndex = json<Record<string, string>>(base + 'inspect_index.json').catch(() => ({} as Record<string, string>))
+    const inspectIndex = lireUneFois<Record<string, string>>(base + 'inspect_index.json').catch(() => ({} as Record<string, string>))
     const [pose, binds, inspect, gloveInspect, idleLoop, attacks] = await Promise.all([
-      json<ViewmodelPose>(base + file),
-      json<Record<string, WeaponBind>>(base + 'weapon_binds.json').catch(() => ({} as Record<string, WeaponBind>)),
-      inspectIndex.then((idx) => idx[name] ? json<InspectClip>(base + 'inspect/' + idx[name]) : null).catch(() => null),
+      lireUneFois<ViewmodelPose>(base + file),
+      lireUneFois<Record<string, WeaponBind>>(base + 'weapon_binds.json').catch(() => ({} as Record<string, WeaponBind>)),
+      inspectIndex.then((idx) => idx[name] ? lireUneFois<InspectClip>(base + 'inspect/' + idx[name]) : null).catch(() => null),
       inspectIndex.then((idx) => glove && idx.gloves_deploy && idx.gloves_anim ? this.loader.gloveInspectClips() : null).catch(() => null),
-      json<Record<string, string>>(base + 'idle_index.json')
-        .then((idx) => idx[file] ? json<InspectClip>(base + 'idle/' + idx[file]) : null)
+      lireUneFois<Record<string, string>>(base + 'idle_index.json')
+        .then((idx) => idx[file] ? lireUneFois<InspectClip>(base + 'idle/' + idx[file]) : null)
         .catch(() => null),
-      json<Record<string, AttackEntry[]>>(base + 'attack_index.json').then((idx) => sortAttacks(idx[name] ?? [])).catch(() => [] as AttackEntry[]),
+      lireUneFois<Record<string, AttackEntry[]>>(base + 'attack_index.json').then((idx) => sortAttacks(idx[name] ?? [])).catch(() => [] as AttackEntry[]),
     ])
     // Counter Zone : la sortie du couteau et ses inspects rares (logiciel cs2-skins-3d, choix « animations »). Absents : rien ne change.
     const [deploy, rares, recharges] = await Promise.all([
-      json<Record<string, string>>(base + 'draw_index.json').then((idx) => idx[name] ? json<InspectClip>(base + 'draw/' + idx[name]) : null).catch(() => null),
-      json<Record<string, string[]>>(base + 'inspect_rare_index.json').then((idx) => Array.isArray(idx[name]) ? idx[name] : []).catch(() => [] as string[]),
+      lireUneFois<Record<string, string>>(base + 'draw_index.json').then((idx) => idx[name] ? lireUneFois<InspectClip>(base + 'draw/' + idx[name]) : null).catch(() => null),
+      lireUneFois<Record<string, string[]>>(base + 'inspect_rare_index.json').then((idx) => Array.isArray(idx[name]) ? idx[name] : []).catch(() => [] as string[]),
       this.recharges.liste(name),
     ])
     const rig: FirstPersonRig = { idle: pose, idleLoop: boucleDeRepos(idleLoop), inspect, attacks, gloveInspect, parts: [], weapon: null, bind: binds[name], deploy, rares, recharges }
@@ -439,6 +471,7 @@ export class SkinViewer {
     this.attackNext = 0
     /** Counter Zone : le premier tir ou le premier coup part tout de suite (son clip est déjà là). */
     if (attacks.length) this.preloadSwings()
+    this.preparerGestes(rig)
     poseRig(rig.parts, handIK(pose), rig.weapon, rig.bind)
     this.weaponRoot = weapon
     this.fpGlove = glove
@@ -697,15 +730,19 @@ export class SkinViewer {
     const list = rig?.rares ?? []
     if (!rig || !list.length) return
     const file = list[this.rareNext++ % list.length]
+    const loaded = await this.clipRare(file).catch(() => null)
+    if (!loaded || this.fpRig !== rig) return
+    this.jouer([loaded], 'secret')
+  }
+
+  private clipRare(file: string): Promise<InspectClip> {
     let clip = this.rareClips.get(file)
     if (!clip) {
       clip = json<InspectClip>(this.loader.firstPersonBase + 'inspect/' + file)
       clip.catch(() => this.rareClips.delete(file))
       this.rareClips.set(file, clip)
     }
-    const loaded = await clip.catch(() => null)
-    if (!loaded || this.fpRig !== rig) return
-    this.jouer([loaded], 'secret')
+    return clip
   }
 
   private readonly recharges = new Recharges(() => this.loader.firstPersonBase)

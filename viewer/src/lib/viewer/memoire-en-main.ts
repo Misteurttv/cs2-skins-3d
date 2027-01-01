@@ -5,7 +5,23 @@ import { disposeMaterials } from '@/lib/viewer/dispose'
 import type { LoadSink } from '@/lib/viewer/model-loader'
 
 /** Un objet chargé (des bras gantés, une arme) et tout ce qu'il faudra libérer avec lui. */
-export interface Lot<T = unknown> { racine: THREE.Object3D; puits: LoadSink; extra: T }
+export interface Lot<T = unknown> { racine: THREE.Object3D; puits: LoadSink; extra: T; /** Déjà préparé pour la carte graphique. */ chaud?: boolean }
+
+const lus = new Map<string, Promise<unknown>>()
+/** Un petit fichier de la vue en main (pose, animation, liste), téléchargé et lu une seule fois. Les 60 derniers sont gardés. */
+export function lireUneFois<T>(url: string): Promise<T> {
+  const deja = lus.get(url) as Promise<T> | undefined
+  const lu = deja ?? fetch(url).then((r) => r.json() as Promise<T>)
+  lus.delete(url)
+  lus.set(url, lu)
+  if (!deja) {
+    lu.catch(() => { if (lus.get(url) === lu) lus.delete(url) })
+    if (lus.size > 60) lus.delete(lus.keys().next().value!)
+  }
+  return lu
+}
+
+export const puitsNeuf = (): LoadSink => ({ finishes: [], disposables: [], hands: [], attentes: [] })
 
 /** Libère un objet : ses formes, ses matériaux, leurs textures, ses finitions. */
 export function libererLot(lot: Lot): void {
@@ -71,6 +87,8 @@ const attendre = (ms: number): Promise<void> => new Promise((ok) => { setTimeout
  * graphique en arrière-plan et lui envoie les textures petit à petit. Sans ça, tout tombait dans la première image : elle se figeait.
  */
 export async function prechauffer(renderer: THREE.WebGLRenderer, lots: Lot[], camera: THREE.Camera, scene: THREE.Scene): Promise<void> {
+  lots = lots.filter((l) => !l.chaud)
+  if (!lots.length) return
   await Promise.race([Promise.all(lots.flatMap((l) => l.puits.attentes ?? [])), attendre(6000)])
   const groupe = { traverse: (f: (o: THREE.Object3D) => void) => { for (const l of lots) l.racine.traverse(f) }, traverseVisible: (f: (o: THREE.Object3D) => void) => { for (const l of lots) l.racine.traverseVisible(f) } } as unknown as THREE.Object3D
   await Promise.race([renderer.compileAsync(groupe as THREE.Scene, camera, scene).catch(() => {}), attendre(4000)])
@@ -91,4 +109,5 @@ export async function prechauffer(renderer: THREE.WebGLRenderer, lots: Lot[], ca
     renderer.initTexture(t)
     if (performance.now() - debut > 5 && performance.now() < limite) { await image(); debut = performance.now() }
   }
+  for (const l of lots) l.chaud = true
 }

@@ -15,6 +15,7 @@ import { gameNormalScale } from '@/lib/materials/normal-map'
 import { WeaponFinish, type WeaponItem } from '@/lib/materials/weapon'
 import { loadPatchSlots, PatchLayer } from '@/lib/viewer/agent-patches'
 import { prolongerBras } from '@/lib/viewer/prolongement'
+import { lireUneFois } from '@/lib/viewer/memoire-en-main'
 import { adoptAncestors, anchorTorsoToArms, SkinnedGeometry, type ArmsSkeleton, type InspectClip, type RigPart, type WeaponRig } from '@/lib/viewer/firstperson'
 import { hiddenPart, LOOSE_PIECES, nameDrawCalls, removeDetachedIslands, trianglesOnSide } from '@/lib/viewer/geometry'
 import type { TextureSource } from '@/lib/viewer/textures'
@@ -247,7 +248,7 @@ export class ModelLoader {
    * the weapon stays rigid, placed at the hand.
    */
   async rigWeapon(item: WeaponItem, root: THREE.Object3D): Promise<void> {
-    const skeletons = await json<Record<string, ArmsSkeleton>>(this.firstPersonBase + 'weapon_skeletons.json').catch(() => ({} as Record<string, ArmsSkeleton>))
+    const skeletons = await lireUneFois<Record<string, ArmsSkeleton>>(this.firstPersonBase + 'weapon_skeletons.json').catch(() => ({} as Record<string, ArmsSkeleton>))
     const key = dataPath(this.opts.modelOverride ?? item.model)
     const skeleton = skeletons[key]
     if (!skeleton) return

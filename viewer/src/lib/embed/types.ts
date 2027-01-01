@@ -56,6 +56,8 @@ export interface EmbedOptions {
 
 export type EmbedCommand =
   | { type: 'cs3d:load'; target: EmbedTarget; options?: EmbedOptions }
+  /** Counter Zone : prépare une autre arme sans la montrer (l'autre objet du combo en main). */
+  | { type: 'cs3d:prepare'; skin: string; float?: number; seed?: number }
   | { type: 'cs3d:set'; options: EmbedOptions }
   | { type: 'cs3d:setMap'; map: string }
   | { type: 'cs3d:inspect'; rare?: boolean }

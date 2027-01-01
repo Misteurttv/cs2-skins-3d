@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { gamePath } from '@/lib/asset-layout'
 import { fitAffine } from '@/lib/viewer/geometry'
-import { suivreLeCorps } from './prolongement'
+import { CORPS, suivreLeCorps, type Raccord } from './prolongement'
+import { OsGraphiques, suivreLesOs } from './os-graphiques'
 
 /** A viewmodel idle pose (build_firstperson.py): bones' parent-space (translation, rotation xyzw, scale), Source units. */
 export interface BonePose { bones: string[]; parents: number[]; pose: [number[], number[], number][] }
@@ -291,9 +292,69 @@ export class SkinnedGeometry {
     }
   }
 
+  /** Counter Zone : les os confiés à la carte graphique (os-graphiques.ts) ; absents, tout se calcule ici comme avant. */
+  private os: OsGraphiques | null = null
+  /** Les raccords d'épaule : les sommets du bord du bras (sans doublon), leur nombre de fois, et la place de leur décalage. */
+  private raccords: { cote: number; bord: number[]; fois: number[]; place: number }[] = []
+
+  /** Les places en plus que ce morceau demande à ses os. */
+  get places(): number { return ((this.geometry.userData.raccords ?? []) as Raccord[]).length }
+
+  /** Fait suivre la pose par la carte graphique, pour l'objet `mesh` qui porte cette géométrie. */
+  confier(mesh: THREE.Mesh, os: OsGraphiques): void {
+    const n = this.pos.length / 3, { joints, weights } = this
+    for (let v = 0; v < n; v++) {
+      const p = v * 4
+      for (let k = p; k < p + 4; k++) if (!(weights[k] > 0)) { weights[k] = 0; joints[k] = os.fixe }
+      if (weights[p] + weights[p + 1] + weights[p + 2] + weights[p + 3] <= 0) weights[p] = 1
+    }
+    for (const { cote, loin, de } of (this.geometry.userData.raccords ?? []) as Raccord[]) {
+      const place = os.place(), compte = new Map<number, number>()
+      for (const v of de) compte.set(v, (compte.get(v) ?? 0) + 1)
+      /** Un sommet côté corps = celui du bord + un décalage : sa place la moins utile sert à ce décalage. */
+      for (const v of loin) {
+        let m = v * 4
+        for (let k = m + 1; k < v * 4 + 4; k++) if (weights[k] < weights[m]) m = k
+        const perdu = weights[m], garde = [0, 1, 2, 3].reduce((s, k) => s + weights[v * 4 + k], 0) - perdu
+        if (perdu > 0 && garde > 0) for (let k = v * 4; k < v * 4 + 4; k++) weights[k] *= (garde + perdu) / garde
+        weights[m] = 1
+        joints[m] = place
+      }
+      this.raccords.push({ cote, bord: [...compte.keys()], fois: [...compte.values()], place })
+    }
+    this.geometry.setAttribute('skinIndex', new THREE.BufferAttribute(joints, 4))
+    this.geometry.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4))
+    for (const name of ['position', 'normal', 'tangent']) (this.geometry.getAttribute(name) as THREE.BufferAttribute | undefined)?.setUsage?.(THREE.StaticDrawUsage)
+    this.os = os
+    suivreLesOs(mesh, os, (v, cible) => this.sommet(v, cible))
+  }
+
+  /** La place d'un sommet dans la pose en cours. */
+  private sommet(v: number, cible: THREE.Vector3): THREE.Vector3 {
+    if (!this.os) return cible.fromBufferAttribute(this.geometry.getAttribute('position'), v)
+    const M = this.os.donnees, x = this.pos[v * 3], y = this.pos[v * 3 + 1], z = this.pos[v * 3 + 2]
+    let X = 0, Y = 0, Z = 0
+    for (let k = v * 4; k < v * 4 + 4; k++) {
+      const w = this.weights[k], o = this.joints[k] * 16
+      if (!w) continue
+      X += w * (M[o] * x + M[o + 4] * y + M[o + 8] * z + M[o + 12])
+      Y += w * (M[o + 1] * x + M[o + 5] * y + M[o + 9] * z + M[o + 13])
+      Z += w * (M[o + 2] * x + M[o + 6] * y + M[o + 10] * z + M[o + 14])
+    }
+    return cible.set(X, Y, Z)
+  }
+
+  private poserOs(os: OsGraphiques, skin: THREE.Matrix4[]): void {
+    os.regler(skin)
+    for (const { cote, bord, fois, place } of this.raccords) {
+      let x = 0, y = 0, z = 0, n = 0
+      bord.forEach((v, i) => { this.sommet(v, POINT); x += POINT.x * fois[i]; y += POINT.y * fois[i]; z += POINT.z * fois[i]; n += fois[i] })
+      os.decaler(place, CORPS.x * cote - x / n, CORPS.y - y / n, CORPS.z - z / n)
+    }
+  }
+
   /** The affine map the current pose applies around a bind-pose point (where something fixed to the model there goes). */
   fitAround(near: THREE.Vector3): THREE.Matrix4 {
-    const posed = this.geometry.getAttribute('position')
     const raw = (i: number, v: THREE.Vector3) => { v.fromArray(this.pos, i * 3) }
     /** The vertices near the point are the same in every pose: picked once. */
     if (!this.fitPicks || !this.fitPicks.near.equals(near)) {
@@ -301,7 +362,7 @@ export class SkinnedGeometry {
       fitAffine(this.pos.length / 3, near, raw, (i) => { picks.push(i) })
       this.fitPicks = { near: near.clone(), picks }
     }
-    return fitAffine(this.pos.length / 3, near, raw, (i, v) => { v.fromBufferAttribute(posed, i) }, this.fitPicks.picks)
+    return fitAffine(this.pos.length / 3, near, raw, (i, v) => { this.sommet(i, v) }, this.fitPicks.picks)
   }
   private fitPicks?: { near: THREE.Vector3; picks: number[] }
 
@@ -340,6 +401,7 @@ export class SkinnedGeometry {
    * qu'avant, mais une fois par point, sans rien allouer (c'était ce qui coûtait le plus cher à chaque image).
    */
   pose(skin: THREE.Matrix4[]): void {
+    if (this.os) return this.poserOs(this.os, skin)
     const g = this.geometry
     const pos = g.getAttribute('position') as THREE.BufferAttribute
     const nor = g.getAttribute('normal') as THREE.BufferAttribute | undefined
@@ -409,6 +471,17 @@ export class SkinnedGeometry {
     /** (la demi-diagonale de la boîte : un peu plus grande que la vraie sphère, sans relire tous les points) */
     s.radius = Math.sqrt((x1 - cx) ** 2 + (y1 - cy) ** 2 + (z1 - cz) ** 2)
   }
+}
+
+const POINT = new THREE.Vector3()
+
+/** Counter Zone : les morceaux d'un même squelette, confiés à la carte graphique. @returns de quoi libérer leurs os. */
+export function confierALaCarte(racine: THREE.Object3D, squelette: ArmsSkeleton, morceaux: SkinnedGeometry[]): () => void {
+  const objets = new Map<THREE.BufferGeometry, THREE.Mesh>()
+  racine.traverse((o) => { if (o instanceof THREE.Mesh) objets.set(o.geometry, o) })
+  const os = new OsGraphiques(squelette.bones.length, morceaux.reduce((n, m) => n + m.places, 0))
+  for (const m of morceaux) { const o = objets.get(m.geometry); if (o) m.confier(o, os) }
+  return () => os.dispose()
 }
 
 /** Les matrices d'une pose à plat, calculées une fois pour tous les morceaux qui la partagent. */

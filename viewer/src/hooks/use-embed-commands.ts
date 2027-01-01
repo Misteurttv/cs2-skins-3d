@@ -4,6 +4,10 @@ import type { ViewOptions } from '@/hooks/use-viewer-sync'
 import { asCommand, buildEmbedState, emit, EMBED_VERSION, replier, whenParentOrigin, type EmbedItemInfo, type EmbedOptions, type EmbedTarget } from '@/lib/embed'
 import type { SkinViewer } from '@/lib/viewer/skin-viewer'
 import type { Lighting, Viewmodel } from '@/lib/viewer/viewer-options'
+import { ASSET_BASE, DEFAULT_FLOAT } from '@/lib/config'
+import { catalogItem, loadItemData, loadKitData } from '@/lib/data/catalog'
+import { parseSkinKey } from '@/lib/selection'
+import { clampFloat } from '@/lib/wear'
 import { choisirStatTrak } from '@/lib/viewer/weapon-attachments'
 
 interface Context {
@@ -23,6 +27,15 @@ interface Context {
 
 const png = (canvas: HTMLCanvasElement) => new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
 
+/** Counter Zone : l'autre arme du combo, chargée sans être montrée. */
+async function preparer(viewer: SkinViewer, skin: string, float = DEFAULT_FLOAT, seed = 1): Promise<void> {
+  const cle = parseSkinKey(String(skin))
+  if (!cle) return
+  const [objet, motif] = await Promise.all([loadItemData(ASSET_BASE, cle.item), loadKitData(ASSET_BASE, cle.kit)])
+  const item = catalogItem(objet, motif, seed)
+  if (item.style !== 'glove') await viewer.preparerArme(item, { float: clampFloat(item, float), seed })
+}
+
 export function useEmbedCommands(context: Context): void {
   const latest = useRef(context)
   latest.current = context
@@ -41,6 +54,9 @@ export function useEmbedCommands(context: Context): void {
           setTarget({ ...command.target })
           break
         }
+        case 'cs3d:prepare':
+          if (viewer) void preparer(viewer, command.skin, command.float, command.seed).catch(() => {})
+          break
         case 'cs3d:set': {
           const o = (command.options ?? {}) as EmbedOptions & { stattrak?: number | null }
           // Counter Zone : le compteur StatTrak (null = pas de module).

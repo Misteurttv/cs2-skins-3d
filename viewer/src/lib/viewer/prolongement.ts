@@ -4,12 +4,12 @@
 import * as THREE from 'three'
 
 /** Les épaules du corps, vues des yeux (mètres : gauche, haut, avant) ; la droite est la gauche en miroir. */
-const CORPS = new THREE.Vector3(0.18, -0.25, -0.25)
+export const CORPS = new THREE.Vector3(0.18, -0.25, -0.25)
 /** Ce qui fait reconnaître le bord de l'épaule dans la pose du modèle : haut, large, au moins 8 points. */
 const HAUTEUR = 1.36, RAYON = 0.03, POINTS = 8
 
 /** Le raccord d'un bras : son côté (1 gauche, -1 droite), ses sommets côté corps, et le sommet du bord que chacun prolonge. */
-interface Raccord { cote: number; loin: number[]; de: number[] }
+export interface Raccord { cote: number; loin: number[]; de: number[] }
 
 /** Après chaque pose : tend le raccord du bord du bras jusqu'à l'épaule du corps. */
 export function suivreLeCorps(g: THREE.BufferGeometry): void {
