@@ -24,6 +24,7 @@ import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer
 import { TOOL, runTool } from './lib/extract.mjs'
 import { EXTRACTED, SOURCE, WEB, insideRoot, parseArgs } from './lib/paths.mjs'
 import { cwebp } from './lib/webp.mjs'
+import { barre } from './lib/barre.mjs'
 
 /** Changer ce nombre refait toutes les maps (quand la façon de les alléger change). */
 const VERSION = 6 // … 5 : sols et eau gardés · 6 : murs complets (bords bloqués, monde non simplifié) + version détaillée (les morceaux non triangles ne sont plus simplifiés)
@@ -358,6 +359,7 @@ for (const [k, id] of maps.entries()) {
   const pct = Math.floor((k / maps.length) * 100)
   console.log(`  ⏳ [${String(pct).padStart(3)} %] maps 3D : ${nomLisible(id)} (${k + 1}/${maps.length})`)
   process.stdout.write(`\x1b]0;⏳ ${pct} % - Etape ${process.env.CZ_ETAPE ?? ''} - maps 3D\x07`)
+  barre(pct, 'maps 3D')
   const vpk = path.join(DOSSIER_MAPS, id + '.vpk')
   const st = statSync(vpk)
   const cle = `${VERSION}|${st.size}|${Math.round(st.mtimeMs)}|${Math.round(outil)}`

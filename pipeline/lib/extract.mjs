@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { EXTRACTED, SOURCE, insideRoot } from './paths.mjs'
+import { barre } from './barre.mjs'
 
 export const TOOL = process.env.SHADER_DUMP ?? 'C:/dev/tools/shader-dump/shader-dump.exe'
 export const DOTNET_ROOT = process.env.DOTNET_ROOT ?? 'C:/dev/tools/dotnet-sdk-10'
@@ -213,6 +214,7 @@ export function extract(jobs, workDir, vpk = PAK01) {
       const reste = Math.round(((Date.now() - debut) / fait) * (todo.length - fait) / 60000)
       console.log(`  ⏳ [${String(pct).padStart(3)} %] ${nomTravail} : ${fait}/${todo.length}${fait < todo.length ? ` (encore ~${reste} min)` : ' - termine'}`)
       process.stdout.write(`\x1b]0;⏳ ${pct} % - Etape ${process.env.CZ_ETAPE ?? ''} - ${nomTravail}\x07`)
+      barre(pct, nomTravail)
     }
   }
   return results

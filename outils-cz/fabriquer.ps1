@@ -25,8 +25,64 @@ Start-Transcript -Path (Join-Path $Racine 'journal.txt') -Force | Out-Null
 
 # Chaque étape : son numéro sur 8, un sablier, et le titre de la fenêtre (visible même fenêtre réduite).
 function Titre($t) { try { $Host.UI.RawUI.WindowTitle = $t } catch { } }
+
+# La barre fixe tout en bas (comme « apt » sous Linux) : elle avance sur TOUT le travail, les lignes défilent au-dessus.
+# Le dessin pendant les étapes 6 à 8 est fait par pipeline\lib\barre.mjs. Une vieille fenêtre qui ne sait pas faire : pas de barre, rien ne change.
+$script:BarreOk = $false
+$script:BarreFin = 0
+$script:BarreParts = @{}
+$e = [string][char]27
+function Ouvrir-Barre {
+  try {
+    if ([Console]::IsOutputRedirected -or [Console]::WindowHeight -lt 8) { return }
+    if ($env:OS -eq 'Windows_NT') {
+      $api = Add-Type -Name CzFenetre -Namespace Cz -PassThru -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int n);
+[DllImport("kernel32.dll")] public static extern bool GetConsoleMode(IntPtr h, out uint m);
+[DllImport("kernel32.dll")] public static extern bool SetConsoleMode(IntPtr h, uint m);
+'@
+      $h = $api::GetStdHandle(-11); $m = [uint32]0
+      if (-not $api::GetConsoleMode($h, [ref]$m)) { return }
+      if (-not $api::SetConsoleMode($h, ($m -bor 4))) { return }
+    }
+    $script:BarreOk = $true
+    $script:BarreDebut = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
+    $env:CZ_BARRE = '1'; $env:CZ_BARRE_DEBUT = [string]$script:BarreDebut
+    # une ligne libre sous le texte, puis la dernière ligne est réservée
+    [Console]::Write("`n$($e)7$e[1;$([Console]::WindowHeight - 1)r$($e)8$e[1A")
+  } catch { $script:BarreOk = $false; $env:CZ_BARRE = '' }
+}
+function Barre([double]$pct, $texte) {
+  if (-not $script:BarreOk) { return }
+  try {
+    $l = [Console]::WindowWidth; $h = [Console]::WindowHeight
+    $tete = 'Progression : [' + ([string][math]::Floor($pct)).PadLeft(3) + '%]'
+    $place = $l - $tete.Length - 1; $fin = ''
+    if ($texte -and ($place - $texte.Length - 4) -ge 12) { $fin = " $texte" }
+    $n = [math]::Max(4, $place - $fin.Length - 3); $plein = [int][math]::Round($n * $pct / 100)
+    [Console]::Write("$($e)7$e[1;$($h - 1)r$e[$h;1H$e[2K$e[42;30m$tete$e[0m [$('#' * $plein)$('.' * ($n - $plein))]$fin$($e)8")
+  } catch { }
+}
+function Fermer-Barre {
+  if (-not $script:BarreOk) { return }
+  $script:BarreOk = $false; $env:CZ_BARRE = ''
+  try { [Console]::Write("$($e)7$e[r$e[$([Console]::WindowHeight);1H$e[2K$($e)8") } catch { }
+}
+# Quelle place prend chaque étape dans la barre : selon ce qui a été choisi.
+function Partager-Barre([string[]]$etapes) {
+  $poids = @{ '1' = 1; '2' = 1; '3' = 3; '4' = 3; '5' = 2; '6' = 60; '7' = 15; '7a' = 2; '7b' = 40; '8' = 12 }
+  $total = 0; foreach ($x in $etapes) { $total += $poids[$x] }
+  $ici = 0.0; foreach ($x in $etapes) { $script:BarreParts[$x] = @($ici, ($ici + 100.0 * $poids[$x] / $total)); $ici += 100.0 * $poids[$x] / $total }
+}
 function Etape($n, $texte) {
   $env:CZ_ETAPE = "$n/8"
+  if ($script:BarreParts.ContainsKey("$n")) {
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $env:CZ_BARRE_DE = $script:BarreParts["$n"][0].ToString($inv); $env:CZ_BARRE_A = $script:BarreParts["$n"][1].ToString($inv)
+    # l'étape 6 enchaîne plusieurs travaux (modèles, matériaux, textures...)
+    if ("$n" -eq '6') { $env:CZ_BARRE_TRAVAUX = '7' } else { $env:CZ_BARRE_TRAVAUX = '1' }
+    Barre $script:BarreParts["$n"][0] "etape $n/8"
+  }
   Write-Host ''
   Write-Host "=== Etape $n sur 8 : $texte ===" -ForegroundColor Yellow
   Write-Host "  ⏳ En cours... ne ferme pas la fenetre" -ForegroundColor DarkYellow
@@ -34,6 +90,7 @@ function Etape($n, $texte) {
 }
 function Ok($texte) { Write-Host "  OK  $texte" -ForegroundColor Green }
 function Stop-Erreur($texte) {
+  Fermer-Barre
   Write-Host ''
   Write-Host '  ╔══════════════════════════════════════════════════════╗' -ForegroundColor Red
   Write-Host '  ║   ❌  ERREUR : la fabrication s est arretee          ║' -ForegroundColor Red
@@ -108,6 +165,12 @@ else {
   }
   Write-Host "  Fabrication : $nomChoix" -ForegroundColor Cyan
 }
+$lesEtapes = @('1', '2', '3', '4', '5')
+if ($Test -or $Choix -ne '9') { $lesEtapes += @('6', '7') }
+if (-not $Test -and ($Choix -eq '1' -or $Choix -eq '10')) { $lesEtapes += '7a' }
+if (-not $Test -and ($Choix -eq '1' -or $Choix -eq '9')) { $lesEtapes += '7b' }
+Partager-Barre ($lesEtapes + '8')
+Ouvrir-Barre
 
 # ---------------------------------------------------------------------------------------------------------------
 Etape 1 'Verifications'
@@ -317,6 +380,9 @@ Compress-Archive -Path (Join-Path $dossier '*') -DestinationPath $zipFinal -Comp
 Remove-Item $dossier -Recurse -Force
 $taille = [math]::Round((Get-Item $zipFinal).Length / 1MB, 1)
 Ok "$nomZip ($taille Mo)"
+Barre 100 'termine'
+Start-Sleep -Milliseconds 700
+Fermer-Barre
 
 Write-Host ''
 Write-Host '  ╔══════════════════════════════════════════════════════╗' -ForegroundColor Green

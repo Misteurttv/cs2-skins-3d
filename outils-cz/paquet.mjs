@@ -16,6 +16,7 @@
 
 import { cpSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { barre } from '../pipeline/lib/barre.mjs'
 
 const args = {}
 for (let i = 2; i < process.argv.length; i++) {
@@ -236,7 +237,7 @@ if (args.site) {
   let vus = 0, dernierPct = -1
   const avance = () => {
     const pct = Math.floor((++vus / total) * 100)
-    if (pct !== dernierPct && (pct % 5 === 0 || vus === total)) { dernierPct = pct; console.log(`  ⏳ [${String(pct).padStart(3)} %] fichiers prepares pour le site : ${vus}/${total}`); process.stdout.write(`\x1b]0;⏳ ${pct} % - Etape ${process.env.CZ_ETAPE ?? ''} - preparation\x07`) }
+    if (pct !== dernierPct && (pct % 5 === 0 || vus === total)) { dernierPct = pct; console.log(`  ⏳ [${String(pct).padStart(3)} %] fichiers prepares pour le site : ${vus}/${total}`); process.stdout.write(`\x1b]0;⏳ ${pct} % - Etape ${process.env.CZ_ETAPE ?? ''} - preparation\x07`); barre(pct, 'preparation') }
   }
   for (const f of tousViewer) { poser(path.join(VIEWER, f), path.join(ARMES, 'extracted', 'viewer', f)); avance() }
   const glb = await allegeur()
